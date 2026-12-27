@@ -283,8 +283,8 @@ export function mountEditor(root: HTMLElement, host: Host) {
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Tab') { const c = O.curCell(ed); if (c) { e.preventDefault(); const cells = Array.from(c.closest('table')!.querySelectorAll<HTMLTableCellElement>('td,th')); const i = cells.indexOf(c) + (e.shiftKey ? -1 : 1); if (i >= cells.length) { O.tableOp(ed, 'rowBelow'); const all = Array.from(c.closest('table')!.querySelectorAll<HTMLTableCellElement>('td,th')); sel(all[i]!); } else if (cells[i]) sel(cells[i]!); return; } if (O.selBlocks(ed)[0]?.closest('li')) { e.preventDefault(); O.exec(ed, e.shiftKey ? 'outdent' : 'indent'); return; } e.preventDefault(); O.exec(ed, 'insertText', '\u2003'); return; }
     if (!mod) return;
-    if (k === 'k') { e.preventDefault(); D.linkDialog(getSelection()?.toString() ?? '', (u, t) => O.insertLink(ed, u, t)); }
-    else if (k === 'f' || k === 'h') { e.preventDefault(); toggleFind(true); }
+    if (k === 'k' && !e.shiftKey) { e.preventDefault(); D.linkDialog(getSelection()?.toString() ?? '', (u, t) => O.insertLink(ed, u, t)); }
+    else if ((k === 'f' || k === 'h') && !e.altKey) { e.preventDefault(); toggleFind(true); }
     else if (k === 's') { e.preventDefault(); void saveNow(); }
     else if (k === 'p') { e.preventDefault(); window.print(); }
     else if (e.altKey && /^[0-6]$/.test(k)) { e.preventDefault(); O.setBlockStyle(ed, k === '0' ? 'p' : 'h' + k); }
@@ -292,8 +292,28 @@ export function mountEditor(root: HTMLElement, host: Host) {
     else if (e.shiftKey && k === 'x') { e.preventDefault(); O.exec(ed, 'strikeThrough'); }
     else if (e.shiftKey && (k === '8' || k === '*')) { e.preventDefault(); O.exec(ed, 'insertUnorderedList'); } else if (e.shiftKey && (k === '7' || k === '&')) { e.preventDefault(); O.exec(ed, 'insertOrderedList'); }
     else if (e.shiftKey && k === 'l') { e.preventDefault(); O.exec(ed, 'justifyLeft'); } else if (e.shiftKey && k === 'e') { e.preventDefault(); O.exec(ed, 'justifyCenter'); } else if (e.shiftKey && k === 'r') { e.preventDefault(); O.exec(ed, 'justifyRight'); } else if (e.shiftKey && k === 'j') { e.preventDefault(); O.exec(ed, 'justifyFull'); }
+    else if (e.shiftKey && (e.key === '>' || e.key === '.' )) { e.preventDefault(); O.setSize(ed, Math.min(400, (O.currentSizePt(ed) ?? 11) + 1)); }
+    else if (e.shiftKey && (e.key === '<' || e.key === ',')) { e.preventDefault(); O.setSize(ed, Math.max(1, (O.currentSizePt(ed) ?? 11) - 1)); }
+    else if (k === ']') { e.preventDefault(); O.setSize(ed, Math.min(400, (O.currentSizePt(ed) ?? 11) + 1)); } else if (k === '[') { e.preventDefault(); O.setSize(ed, Math.max(1, (O.currentSizePt(ed) ?? 11) - 1)); }
+    else if (!e.shiftKey && !e.altKey && k === 'e') { e.preventDefault(); O.exec(ed, 'justifyCenter'); } else if (!e.shiftKey && !e.altKey && k === 'j') { e.preventDefault(); O.exec(ed, 'justifyFull'); } else if (!e.shiftKey && !e.altKey && k === 'r') { e.preventDefault(); O.exec(ed, 'justifyRight'); }
+    else if (!e.shiftKey && !e.altKey && k === 'm') { e.preventDefault(); O.exec(ed, 'indent'); } else if (e.shiftKey && !e.altKey && k === 'm') { e.preventDefault(); O.exec(ed, 'outdent'); }
+    else if (e.shiftKey && k === 'a') { e.preventDefault(); toggleSpan('textTransform', 'uppercase'); } else if (e.shiftKey && k === 'k') { e.preventDefault(); toggleSpan('fontVariantCaps', 'small-caps'); }
+    else if (e.key === 'Enter') { e.preventDefault(); O.insertHtml(ed, '<div class="pb" contenteditable="false"></div><p><br></p>'); }
+    else if (e.shiftKey && k === ' ') { e.preventDefault(); O.insertHtml(ed, '&nbsp;'); }
+    else if (k === '/') { e.preventDefault(); D.shortcutsDialog(); }
+    else if (e.altKey && k === 'f') { e.preventDefault(); O.insertFootnote(ed, 'Footnote'); }
+    else if (e.altKey && k === 'c') { e.preventDefault(); fmtCopy(); } else if (e.altKey && k === 'v') { e.preventDefault(); fmtPaste(); }
     else if (k === '.' ) { e.preventDefault(); O.exec(ed, 'superscript'); } else if (k === ',') { e.preventDefault(); O.exec(ed, 'subscript'); } else if (k === '\\') { e.preventDefault(); O.exec(ed, 'removeFormat'); }
   });
+  function toggleSpan(prop: 'textTransform' | 'fontVariantCaps', val: string) {
+    const r = O.selRange(ed); if (!r || r.collapsed) return;
+    const on = getComputedStyle((r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement) as Element)[prop] === val;
+    const sp = document.createElement('span'); (sp.style as unknown as Record<string, string>)[prop] = on ? 'none' : val; sp.appendChild(r.extractContents()); r.insertNode(sp); ed.changed();
+  }
+  let fmt = '';
+  function fmtCopy() { const n = getSelection()?.anchorNode; const e = n && (n.nodeType === 1 ? n as HTMLElement : n.parentElement); if (e && ed.el.contains(e)) { const c = getComputedStyle(e); fmt = JSON.stringify({ fontFamily: c.fontFamily, fontSize: c.fontSize, color: c.color, fontWeight: c.fontWeight, fontStyle: c.fontStyle }); toast('Format copied'); } }
+  function fmtPaste() { const r = O.selRange(ed); if (!fmt || !r || r.collapsed) return; const sp = document.createElement('span'); Object.assign(sp.style, JSON.parse(fmt)); sp.appendChild(r.extractContents()); r.insertNode(sp); ed.changed(); }
+  body.addEventListener('keydown', (e) => { if (e.key === 'F3') { e.preventDefault(); toggleFind(true); go(e.shiftKey ? -1 : 1); } else if (e.key === 'F3') return; });
   function sel(n: Node) { const r = document.createRange(); r.selectNodeContents(n); r.collapse(true); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); }
   document.addEventListener('keydown', docKeys); function docKeys(e: KeyboardEvent) { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !body.contains(e.target as Node)) { e.preventDefault(); void saveNow(); } if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') { /* browser print handles the page */ } }
 
