@@ -50,7 +50,15 @@ export function mountEditor(root: HTMLElement, host: Host) {
       if (push > 0) { rules.push(`.sheet>:nth-child(${i + 1}){margin-top:${mtp + push}px !important}`); shift += push; }
     });
     pgStyle.textContent = rules.length ? `@media screen{${rules.join('')}}` : '';
-    paper.style.minHeight = `${Math.max(1, Math.ceil((paper.offsetHeight - 2) / ph)) * ph}px`;
+    const pages = Math.max(1, Math.ceil((paper.offsetHeight - 2) / ph)); paper.style.minHeight = `${pages * ph}px`;
+    // repeat header/footer on every page on screen
+    paper.querySelectorAll('.hf.clone').forEach((n) => n.remove());
+    const pn = (k: number) => fillTokens(doc.page.footer, doc.title) + (doc.page.pageNumbers ? `   Page ${k}` : '');
+    ftr.textContent = pn(pages);
+    for (let k = 1; k <= pages; k++) {
+      if (k > 1) paper.append(h('div.hf.h.clone', { style: { top: `${(k - 1) * ph + mt / 2 - 6}px` } }, hdr.textContent));
+      if (k < pages) paper.append(h('div.hf.f.clone', { style: { bottom: 'auto', top: `${k * ph - mb / 2 - 6}px` } }, pn(k)));
+    }
     updateStats();
   };
   const schedulePaginate = () => { clearTimeout(pgT); pgT = window.setTimeout(paginate, 120); };
@@ -311,7 +319,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
     if (k === 'k' && !e.shiftKey) { e.preventDefault(); D.linkDialog(getSelection()?.toString() ?? '', (u, t) => O.insertLink(ed, u, t)); }
     else if ((k === 'f' || k === 'h') && !e.altKey) { e.preventDefault(); toggleFind(true); }
     else if (k === 's') { e.preventDefault(); void saveNow(); }
-    else if (k === 'p') { e.preventDefault(); window.print(); }
+    else if (k === 'p' && !e.shiftKey) { e.preventDefault(); window.print(); }
     else if (e.altKey && /^[0-6]$/.test(k)) { e.preventDefault(); O.setBlockStyle(ed, k === '0' ? 'p' : 'h' + k); }
     else if (e.altKey && k === 'm') { e.preventDefault(); addCommentFlow(); }
     else if (e.shiftKey && k === 'x') { e.preventDefault(); O.exec(ed, 'strikeThrough'); }
@@ -326,6 +334,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
     else if (e.key === 'Enter') { e.preventDefault(); O.insertHtml(ed, '<div class="pb" contenteditable="false"></div><p><br></p>'); }
     else if (e.shiftKey && k === ' ') { e.preventDefault(); O.insertHtml(ed, '&nbsp;'); }
     else if (!e.shiftKey && !e.altKey && k === 'd') { e.preventDefault(); openFont(); }
+    else if (e.shiftKey && k === 'p') { e.preventDefault(); palette(); }
     else if (k === '/') { e.preventDefault(); D.shortcutsDialog(); }
     else if (e.altKey && k === 'f') { e.preventDefault(); O.insertFootnote(ed, 'Footnote'); }
     else if (e.altKey && k === 'c') { e.preventDefault(); fmtCopy(); } else if (e.altKey && k === 'v') { e.preventDefault(); fmtPaste(); }
@@ -334,6 +343,24 @@ export function mountEditor(root: HTMLElement, host: Host) {
   // the browser collapses the selection when focus moves into a dialog, so keep it and put it back on Apply
   function openFont() { const keep = O.selRange(ed)?.cloneRange() ?? saved; D.fontDialog(FONTS, (c) => { saved = keep; O.spanCss(ed, c.fontFamily ? { ...c, fontFamily: fontStack(c.fontFamily) } : c); }); }
   function openPara() { const keep = O.selRange(ed)?.cloneRange() ?? saved; D.paragraphDialog((c) => { saved = keep; O.blockCss(ed, c); }); }
+  function palette() {
+    const keep = O.selRange(ed)?.cloneRange() ?? saved;
+    const all = tabs.flatMap(([, , el]) => Array.from(el.querySelectorAll<HTMLButtonElement>('button.rb[aria-label]')));
+    const q = h('input', { type: 'search', placeholder: 'Type a command, e.g. table, bold, comment', 'aria-label': 'Search commands' }) as HTMLInputElement; const list = h('div.explist'); let close = () => undefined as unknown;
+    const draw = () => { const t = q.value.toLowerCase(); list.replaceChildren(...all.filter((b) => (b.getAttribute('aria-label') ?? '').toLowerCase().includes(t)).slice(0, 12).map((b) => h('button.exitem', { type: 'button', onclick: () => { (close as () => void)(); setTimeout(() => { saved = keep; ed.restore(); b.click(); }, 180); } }, h('b', b.getAttribute('aria-label') ?? ''), h('small', b.title.includes('(') ? b.title.slice(b.title.indexOf('(')) : '')))); };
+    q.oninput = draw; q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); (list.firstElementChild as HTMLElement | null)?.click(); } };
+    draw(); close = modal('Commands', h('div', q, list), [{ label: 'Close' }]);
+  }
+  // drag a cell's right edge to resize its column
+  const edgeCell = (e: MouseEvent) => { const c = (e.target as HTMLElement).closest('td,th') as HTMLTableCellElement | null; if (!c || !body.contains(c)) return null; const r = c.getBoundingClientRect(); return e.clientX > r.right - 5 ? c : null; };
+  body.addEventListener('mousemove', (e) => { if (!e.buttons) body.style.cursor = edgeCell(e) ? 'col-resize' : ''; });
+  body.addEventListener('mousedown', (e) => {
+    const c = edgeCell(e); if (!c) return; e.preventDefault();
+    const t = c.closest('table')!, idx = c.cellIndex, x0 = e.clientX, w0 = c.getBoundingClientRect().width;
+    const mv = (m: MouseEvent) => { const w = Math.max(24, Math.round(w0 + m.clientX - x0)); t.querySelectorAll('tr').forEach((r) => { const k = r.children[idx] as HTMLElement | undefined; if (k) k.style.width = `${w}px`; }); };
+    const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); ed.changed(); };
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+  });
   function toggleSpan(prop: 'textTransform' | 'fontVariantCaps', val: string) {
     const r = O.selRange(ed); if (!r || r.collapsed) return;
     const on = getComputedStyle((r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement) as Element)[prop] === val;
