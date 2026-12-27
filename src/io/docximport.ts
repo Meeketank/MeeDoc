@@ -11,7 +11,7 @@ const on = (e: Element | undefined) => !!e && !['0', 'false', 'off', 'none'].inc
 const parse = (s: string) => new DOMParser().parseFromString(s, 'application/xml');
 
 type RProps = { b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; size?: number; caps?: boolean };
-type Style = { name: string; basedOn?: string; r: RProps; jc?: string; ind?: number };
+type Style = { name: string; basedOn?: string; r: RProps; jc?: string; ind?: number; np?: Element };
 const HEADING = /^(heading|titre|überschrift)\s*(\d)$/i;
 
 function readR(rpr: Element | undefined): RProps {
@@ -54,7 +54,7 @@ export async function docxToHtml(data: ArrayBuffer | Blob): Promise<ImportResult
     for (const s of Array.from(sx.getElementsByTagNameNS(W, 'style'))) {
       const id = attr(s, 'styleId'); if (!id) continue;
       const ppr = kid(s, 'pPr');
-      styles.set(id, { name: attr(kid(s, 'name'), 'val') ?? id, basedOn: attr(kid(s, 'basedOn'), 'val') ?? undefined, r: readR(kid(s, 'rPr')), jc: attr(kid(ppr, 'jc'), 'val') ?? undefined });
+      styles.set(id, { name: attr(kid(s, 'name'), 'val') ?? id, basedOn: attr(kid(s, 'basedOn'), 'val') ?? undefined, r: readR(kid(s, 'rPr')), jc: attr(kid(ppr, 'jc'), 'val') ?? undefined, np: kid(ppr, 'numPr') });
     }
   }
   const chain = (id: string | null | undefined): Style[] => { const out: Style[] = []; let cur = id ? styles.get(id) : undefined, n = 0; while (cur && n++ < 8) { out.unshift(cur); cur = cur.basedOn ? styles.get(cur.basedOn) : undefined; } return out; };
@@ -164,7 +164,7 @@ export async function docxToHtml(data: ArrayBuffer | Blob): Promise<ImportResult
     const css = [align && `text-align: ${align}`, ind > 0 && !kid(ppr, 'numPr') ? `margin-left: ${Math.round(ind / 20)}pt` : ''].filter(Boolean).join('; ');
     const tag = kind && /^h[1-6]$/.test(kind) ? kind : 'p';
     const open = `<${tag}${css ? ` style="${css}"` : ''}${rtl ? ' dir="rtl"' : ''}${kind === 'title' || kind === 'subtitle' ? ` data-t="${kind}"` : ''}>`;
-    const np = kid(ppr, 'numPr') ?? chain(sid).map((s) => s).length ? kid(ppr, 'numPr') : undefined;
+    const np = kid(ppr, 'numPr') ?? chain(sid).map((s) => s.np).filter(Boolean).pop();
     let html = `${open}${inner || (tag === 'p' ? '<br>' : '')}</${tag}>`;
     html = html.replace(/<p[^>]*><\/p>/g, '').replace(/<p( [^>]*)?><br><\/p>/g, (m) => m);
     if (kind === 'quote') html = `<blockquote>${html}</blockquote>`;

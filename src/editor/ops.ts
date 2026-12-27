@@ -264,3 +264,6 @@ export function findAll(el: HTMLElement, o: FindOpts): Range[] {
   return out;
 }
 function upper(a: number[], x: number) { let lo = 0, hi = a.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (a[mid]! <= x) lo = mid; else hi = mid - 1; } return lo; }
+
+export function spanCss(ed: Ed, css: Record<string, string>) { ed.restore(); const r = selRange(ed); if (!r || r.collapsed) { toast('Select some text first.', 'err'); return; } const sp = document.createElement('span'); Object.assign(sp.style, css); sp.appendChild(r.extractContents()); r.insertNode(sp); ed.changed(); }
+export function blockCss(ed: Ed, css: Record<string, string>) { ed.restore(); for (const b of selBlocks(ed)) Object.assign(b.style, css); ed.changed(); }

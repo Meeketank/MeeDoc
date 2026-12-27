@@ -154,7 +154,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
     grp('Zoom', tb('zoomIn', 'Zoom in', () => { zoomMode = Math.min(3, (parseFloat((wrap.style as unknown as Record<string, string>).zoom) || 1) + 0.1); doZoom(); }, { text: 'Zoom in' }), tb('', 'Zoom out', () => { zoomMode = Math.max(0.3, (parseFloat((wrap.style as unknown as Record<string, string>).zoom) || 1) - 0.1); doZoom(); }, { text: 'Zoom out' }), tb('', 'Fit width', () => { zoomMode = 'fit'; doZoom(); }, { text: 'Fit width' })),
     grp('Show', tb('outline', 'Outline of headings', () => setSide('outline'), { text: 'Outline' }), tb('history', 'Version history', () => setSide('history'), { text: 'History' }), tb('comment', 'Comments', () => setSide('comments'), { text: 'Comments' })),
     grp('Focus', tb('focus', 'Focus mode hides everything but the page', () => root.classList.toggle('focus'), { text: 'Focus mode' }), tb('eye', 'Type at the middle of the screen', () => { root.classList.toggle('typewriter'); }, { text: 'Typewriter' })),
-    grp('Help', tb('keyboard', 'Keyboard shortcuts', () => D.shortcutsDialog(), { text: 'Shortcuts' })));
+    grp('Format', tb('type', 'Font dialog', () => openFont(), { text: 'Font...', key: 'Ctrl D' }), tb('paragraph', 'Paragraph dialog', () => openPara(), { text: 'Paragraph...' })), grp('Help', tb('keyboard', 'Keyboard shortcuts', () => D.shortcutsDialog(), { text: 'Shortcuts' })));
 
   const tbl = h('div.rpanel',
     grp('Rows and columns', tb('rowAbove', 'Insert row above', () => O.tableOp(ed, 'rowAbove'), { text: 'Row above' }), tb('rowBelow', 'Insert row below', () => O.tableOp(ed, 'rowBelow'), { text: 'Row below' }), tb('colLeft', 'Insert column left', () => O.tableOp(ed, 'colLeft'), { text: 'Column left' }), tb('colRight', 'Insert column right', () => O.tableOp(ed, 'colRight'), { text: 'Column right' }),
@@ -300,11 +300,15 @@ export function mountEditor(root: HTMLElement, host: Host) {
     else if (e.shiftKey && k === 'a') { e.preventDefault(); toggleSpan('textTransform', 'uppercase'); } else if (e.shiftKey && k === 'k') { e.preventDefault(); toggleSpan('fontVariantCaps', 'small-caps'); }
     else if (e.key === 'Enter') { e.preventDefault(); O.insertHtml(ed, '<div class="pb" contenteditable="false"></div><p><br></p>'); }
     else if (e.shiftKey && k === ' ') { e.preventDefault(); O.insertHtml(ed, '&nbsp;'); }
+    else if (!e.shiftKey && !e.altKey && k === 'd') { e.preventDefault(); openFont(); }
     else if (k === '/') { e.preventDefault(); D.shortcutsDialog(); }
     else if (e.altKey && k === 'f') { e.preventDefault(); O.insertFootnote(ed, 'Footnote'); }
     else if (e.altKey && k === 'c') { e.preventDefault(); fmtCopy(); } else if (e.altKey && k === 'v') { e.preventDefault(); fmtPaste(); }
     else if (k === '.' ) { e.preventDefault(); O.exec(ed, 'superscript'); } else if (k === ',') { e.preventDefault(); O.exec(ed, 'subscript'); } else if (k === '\\') { e.preventDefault(); O.exec(ed, 'removeFormat'); }
   });
+  // the browser collapses the selection when focus moves into a dialog, so keep it and put it back on Apply
+  function openFont() { const keep = O.selRange(ed)?.cloneRange() ?? saved; D.fontDialog(FONTS, (c) => { saved = keep; O.spanCss(ed, c.fontFamily ? { ...c, fontFamily: fontStack(c.fontFamily) } : c); }); }
+  function openPara() { const keep = O.selRange(ed)?.cloneRange() ?? saved; D.paragraphDialog((c) => { saved = keep; O.blockCss(ed, c); }); }
   function toggleSpan(prop: 'textTransform' | 'fontVariantCaps', val: string) {
     const r = O.selRange(ed); if (!r || r.collapsed) return;
     const on = getComputedStyle((r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement) as Element)[prop] === val;
@@ -318,8 +322,8 @@ export function mountEditor(root: HTMLElement, host: Host) {
   document.addEventListener('keydown', docKeys); function docKeys(e: KeyboardEvent) { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !body.contains(e.target as Node)) { e.preventDefault(); void saveNow(); } if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') { /* browser print handles the page */ } }
 
   const onSel = () => {
-    const s = getSelection(); if (!s?.rangeCount) return; const r = s.getRangeAt(0); if (!body.contains(r.commonAncestorContainer)) return;
-    saved = r.cloneRange();
+    const s = getSelection(); if (!s?.rangeCount) return; const r = s.getRangeAt(0); if (!body.contains(r.commonAncestorContainer) || (document.activeElement !== body && !body.contains(document.activeElement))) return;
+    saved = r.cloneRange(); 
     fontBtn.firstElementChild!.textContent = O.currentFont(ed) || doc.page.font; if (document.activeElement !== sizeIn) sizeIn.value = String(O.currentSizePt(ed) ?? doc.page.fontSize); styleBtn.firstElementChild!.textContent = O.currentBlockStyle(ed);
     const t = !!O.curCell(ed); if (t !== inTable) { inTable = t; if (!t && tab === 'table') tab = 'home'; drawTabs(); }
     refreshActive(panels); stats();
