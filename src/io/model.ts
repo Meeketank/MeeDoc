@@ -62,6 +62,7 @@ function inlineRuns(node: Node, f: Fmt, out: Run[]) {
     const el = c as HTMLElement, tag = el.tagName;
     if (tag === 'BR') { out.push({ br: true }); continue; }
     if (tag === 'IMG') { const w = el.getAttribute('width') || el.style.width, h = el.getAttribute('height') || el.style.height; out.push({ img: { src: el.getAttribute('src') ?? '', w: parseFloat(w) || (el as HTMLImageElement).naturalWidth || 300, h: parseFloat(h) || (el as HTMLImageElement).naturalHeight || 200, alt: el.getAttribute('alt') ?? '' } }); continue; }
+    if (el.classList.contains('eq')) { out.push({ t: el.dataset.t || el.textContent || '', ...f, i: true }); continue; }
     if (tag === 'MATH') { out.push({ t: el.textContent ?? '', ...f, i: true }); continue; }
     if (tag === 'DEL' && el.dataset.by) continue; // a suggested deletion is not part of the finished text
     inlineRuns(el, inlineFmt(el, f), out);

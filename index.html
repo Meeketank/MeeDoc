@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="description" content="MeeWord is a free document editor in your browser. Opens and saves Word (.docx), OpenDocument, RTF, Markdown and PDF. Tables, pictures, comments, suggestions, themes, Hindi and Marathi typing, private Google Drive backup." />
+  <meta property="og:title" content="MeeWord, free document editor" />
+  <meta property="og:description" content="Write, format and share documents. Works with Word and Google Docs files. Free, private, no watermark." />
+  <link rel="canonical" href="https://meeword.meeket.in/" />
+  <meta property="og:type" content="website" /><meta property="og:site_name" content="MeeWord" /><meta property="og:url" content="https://meeword.meeket.in/" />
+  <meta name="robots" content="index,follow,max-image-preview:large" />
+  <title>MeeWord, free document editor</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"MeeWord","url":"https://meeword.meeket.in/","applicationCategory":"BusinessApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Person","name":"Meeket Tank","url":"https://meeket.in"}}</script>
+  <style>
+    html{background:#f8fafc}@media(prefers-color-scheme:dark){html{background:#0b1220}}
+    #splash{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#dbeafe,#f8fafc 60%);transition:opacity .45s ease,visibility .45s}
+    @media(prefers-color-scheme:dark){#splash{background:radial-gradient(circle at 50% 40%,#16284a,#0b1220 62%)}}
+    #splash.gone{opacity:0;visibility:hidden}
+    #splash div{display:grid;justify-items:center;gap:14px;font:700 28px Inter,system-ui,sans-serif;color:#0f172a;animation:sp .7s cubic-bezier(.2,.8,.2,1) both}
+    @media(prefers-color-scheme:dark){#splash div{color:#e2e8f0}}
+    #splash img{width:96px;height:96px;animation:fl 2.4s ease-in-out infinite}
+    #splash small{font:500 14px Inter,system-ui,sans-serif;color:#64748b;letter-spacing:.04em}
+    @keyframes sp{from{opacity:0;transform:scale(.88) translateY(10px)}}@keyframes fl{50%{transform:translateY(-6px) rotate(-2deg)}}
+    @media(prefers-reduced-motion:reduce){#splash div,#splash img{animation:none}}
+  </style>
+</head>
+<body>
+  <div id="splash"><div><img src="/logo.svg" alt="" /><span>MeeWord</span><small>A MeeBuilds Application</small></div></div>
+  <div id="app"></div>
+  <noscript><h1>MeeWord</h1><p>MeeWord is a free document editor that runs in your browser. It needs JavaScript. It opens and saves Word, OpenDocument, RTF, Markdown, HTML and text files.</p></noscript>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

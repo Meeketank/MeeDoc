@@ -14,7 +14,6 @@ export const FIREBASE_CONFIG = {
   storageBucket: 'meeket-in.firebasestorage.app',
   messagingSenderId: '308875272962',
   appId: '1:308875272962:web:a0114d8abcd6d6e684d81b',
-  measurementId: 'G-LYBFD6YNS0',
 };
 const MEEFORMS = 'https://meeforms.meeket.in';
 const HINT = 'meeword.meeketAccount';
@@ -55,6 +54,8 @@ const load = () => fb ??= (async () => {
   const app = getApps()[0] ?? initializeApp(FIREBASE_CONFIG);
   return { app, auth: A.getAuth(app), A };
 })().catch((e) => { fb = null; throw e; });
+/** Firebase auth for modules that need it (Drive sign-in). */
+export const firebaseAuth = () => load();
 const store = async () => { const [{ app }, F] = await Promise.all([load(), import('firebase/firestore')]); return { db: F.getFirestore(app), F }; };
 
 const readProfile = async (uid: string): Promise<Profile | null> => { const { db, F } = await store(); const s = await F.getDoc(F.doc(db, 'users', uid)); return s.exists() ? (s.data() as Profile) : null; };

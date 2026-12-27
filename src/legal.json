@@ -1,0 +1,127 @@
+{
+ "privacy": {
+  "title": "Privacy Policy",
+  "desc": "How MeeWord handles your documents: they stay on your device, what the optional MeeBuilds account and Google Drive backup store, and what analytics count.",
+  "updated": "27 December 2026",
+  "sections": [
+   [
+    "Who we are",
+    [
+     "MeeWord is made by Meeket Tank (\"we\", \"us\"). It runs at meeword.meeket.in. For any privacy question, contact us at meeword@meeket.in, on LinkedIn at https://linkedin.com/in/meeketank, or at https://meeket.in."
+    ]
+   ],
+   [
+    "Your documents stay with you",
+    [
+     "MeeWord runs in your browser. What you type, the pictures you add and the files you open are kept in your browser's own storage (IndexedDB) on your device. We do not run a server that receives, stores or can read your documents.",
+     "Clearing your browser's site data removes the documents saved in it, so download a copy (.meeword, .docx or another format) of anything you cannot lose, or turn on the Drive backup."
+    ]
+   ],
+   [
+    "Google Drive backup (optional)",
+    [
+     "If you choose Save to Drive, MeeWord asks Google for one permission: access to its own hidden application folder in your Google Drive (the drive.appdata permission). Files there are readable only by MeeWord, do not appear in your Drive list and MeeWord cannot see any other file in your Drive.",
+     "The copies go from your browser straight to Google. They do not pass through our servers. You can stop the backup at any time and remove MeeWord's access in your Google Account settings, under Third-party access."
+    ]
+   ],
+   [
+    "What MeeWord saves in your browser",
+    [
+     "Your documents and their version history, your light or dark choice, and small settings such as the Drive switch. These stay in this browser and are never sent to us."
+    ]
+   ],
+   [
+    "MeeBuilds account (optional)",
+    [
+     "Signing in is optional. You sign in with Google to your MeeBuilds account, the same account MeeBI, MeeForms, MeeSite and the other MeeBuilds Applications use, run with Google Firebase Authentication. It keeps your Google name, email and picture and the profile details you choose to add (phone, organisation, role). Your documents are not stored in it.",
+     "You can change your details, sign out or delete your whole MeeBuilds account from the account window."
+    ]
+   ],
+   [
+    "Other network requests",
+    [
+     "The page, its fonts and its code load from meeword.meeket.in (hosted on Vercel, which keeps ordinary server logs such as IP address and time). Dictation and read aloud use your browser's speech features; your browser or its maker may process the audio under its own policy. Pictures you add from a web address are fetched by your browser from that address."
+    ]
+   ],
+   [
+    "Your rights",
+    [
+     "You can ask what we hold about your MeeBuilds account, and ask us to correct or delete it. Contact meeword@meeket.in, on LinkedIn at https://linkedin.com/in/meeketank, or at https://meeket.in."
+    ]
+   ],
+   [
+    "Children",
+    [
+     "MeeWord is not directed at children under 13 and we do not knowingly collect their data."
+    ]
+   ],
+   [
+    "Changes",
+    [
+     "We may update this policy. The date above shows the latest version."
+    ]
+   ]
+  ]
+ },
+ "terms": {
+  "title": "Terms and Conditions",
+  "desc": "The rules for using MeeWord, the free document editor from MeeBuilds.",
+  "updated": "27 December 2026",
+  "sections": [
+   [
+    "Using MeeWord",
+    [
+     "MeeWord is a free document editor run by Meeket Tank at meeword.meeket.in. By using it you agree to these terms. If you do not agree, please do not use it."
+    ]
+   ],
+   [
+    "Your documents",
+    [
+     "Your documents are yours. We claim no rights over them. They are stored on your device, and in your own Google Drive if you turn that on. You are responsible for keeping copies of anything important and for having the right to use what you write, paste or import."
+    ]
+   ],
+   [
+    "Files from other programs",
+    [
+     "MeeWord reads and writes Word, OpenDocument, RTF, Markdown, HTML, text, CSV and EPUB files. Layout, fonts and special features can look different in other programs. Check an important file in the program that will open it."
+    ]
+   ],
+   [
+    "Acceptable use",
+    [
+     "Do not use MeeWord to break the law, to infringe other people's rights, or to attack or overload the service."
+    ]
+   ],
+   [
+    "MeeBuilds account",
+    [
+     "An account is optional. Accounts that break these terms can be banned from the MeeBuilds Applications."
+    ]
+   ],
+   [
+    "Third parties",
+    [
+     "MeeWord uses open source software and services from Google (sign-in, Drive, analytics) and Vercel (hosting). Their own terms apply to their services."
+    ]
+   ],
+   [
+    "No warranty",
+    [
+     "MeeWord is provided \"as is\" and \"as available\", without warranties of any kind, including fitness for a particular purpose, accuracy and uninterrupted availability."
+    ]
+   ],
+   [
+    "Limitation of liability",
+    [
+     "To the extent the law allows, Meeket Tank is not liable for any indirect or consequential loss, or for loss of data, documents, profits or business, arising from your use of MeeWord. Nothing in these terms limits liability that cannot be limited by law."
+    ]
+   ],
+   [
+    "Changes and contact",
+    [
+     "We may update MeeWord and these terms. Continuing to use MeeWord means you accept the updated terms. Questions: meeword@meeket.in, on LinkedIn at https://linkedin.com/in/meeketank, or at https://meeket.in. Last updated: 27 December 2026."
+    ]
+   ]
+  ]
+ }
+}

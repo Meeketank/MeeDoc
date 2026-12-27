@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://meepdf.meeket.in/sitemap.xml
+Sitemap: https://meeword.meeket.in/sitemap.xml
