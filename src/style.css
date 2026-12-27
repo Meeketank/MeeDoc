@@ -105,3 +105,10 @@ body.inedit{overflow:hidden}
 .tabs{display:flex;gap:6px;overflow-x:auto;padding:6px 0 14px}.cats{justify-content:center;flex-wrap:wrap}
 .legal h1{margin:12px 0 4px}
 .sheet .dc::first-letter{float:left;font-size:3.6em;line-height:.85;padding:.05em .1em 0 0;font-weight:700;color:var(--accent,#2563eb)}
+
+.ruler{position:relative;width:var(--w);height:20px;margin:0 auto 6px;background:var(--surface);border:1px solid var(--border);border-radius:4px;overflow:hidden;font-size:0;background-image:repeating-linear-gradient(to right,#94a3b8 0 1px,transparent 1px 1cm);background-size:100% 7px;background-repeat:no-repeat;background-position:0 100%}
+.ruler:before,.ruler:after{content:"";position:absolute;top:0;bottom:0;background:rgba(148,163,184,.25);pointer-events:none}
+.ruler:before{left:0;width:var(--ml)}.ruler:after{right:0;width:var(--mr)}
+.rm{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize;z-index:2}.rm:after{content:"";position:absolute;top:3px;bottom:3px;left:4px;width:2px;background:#2563eb;border-radius:1px}
+.rm.l{left:calc(var(--ml) - 5px)}.rm.r{right:calc(var(--mr) - 5px)}
+@media print{.ruler{display:none}}

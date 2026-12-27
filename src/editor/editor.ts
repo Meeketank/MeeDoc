@@ -29,7 +29,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
 
   // ---------- paper ----------
   const hdr = h('div.hf.h'), ftr = h('div.hf.f'), wm = h('div.wm'), pageStyle = h('style');
-  const paper = h('div.paper', wm, hdr, body, ftr), wrap = h('div.paperwrap', paper), scroller = h('div.scroller', wrap);
+  const paper = h('div.paper', wm, hdr, body, ftr), ruler = h('div.ruler', { 'aria-label': 'Ruler: drag the blue marks to change the left and right margins' }, h('div.rm.l', { title: 'Left margin' }), h('div.rm.r', { title: 'Right margin' })), wrap = h('div.paperwrap', ruler, paper), scroller = h('div.scroller', wrap);
   // Pagination: push blocks that would straddle a page's bottom margin onto the next page. Done with a
   // generated stylesheet so nothing is written into the document. shortcut: tables and pictures taller than a page just flow across.
   const pgStyle = document.createElement('style'); document.head.append(pgStyle);
@@ -66,7 +66,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
     const p = doc.page, [w, ph] = pageDims(p);
     paper.style.cssText = `--w:${w}cm;--ph:${ph * PX}px;--mt:${p.margin.t}cm;--mr:${p.margin.r}cm;--mb:${p.margin.b}cm;--ml:${p.margin.l}cm;--pg:${p.color};--accent:${p.accent || ''};--hf:${p.headFont ? fontStack(p.headFont) : 'inherit'}`;
     body.style.cssText = `font-family:${fontStack(p.font)};font-size:${p.fontSize}pt;line-height:${p.lineHeight};--gap:${p.paraGap}pt;column-count:${p.cols};`; body.dir = p.rtl ? 'rtl' : 'ltr'; body.lang = p.lang;
-    paper.style.minHeight = ''; schedulePaginate();
+    ruler.style.cssText = paper.style.cssText; paper.style.minHeight = ''; schedulePaginate();
     paper.classList.toggle('bordered', p.border); paper.classList.toggle('darkpaper', isDark(p.color));
     wm.textContent = p.watermark; hdr.textContent = fillTokens(p.header, doc.title); ftr.textContent = fillTokens(p.footer, doc.title) + (p.pageNumbers ? '   Page 1' : '');
     const m = p.margin; pageStyle.textContent = `@media print{@page{size:${p.landscape ? 'landscape ' : ''}${p.size === 'Letter' ? 'letter' : p.size === 'Legal' ? 'legal' : p.size === 'Tabloid' ? '11in 17in' : p.size};margin:${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm;${p.header ? `@top-center{content:"${fillTokens(p.header, doc.title).replace(/["\\]/g, '')}";font:9pt sans-serif;color:#777}` : ''}${p.footer || p.pageNumbers ? `@bottom-center{content:"${fillTokens(p.footer, doc.title).replace(/["\\]/g, '')}${p.pageNumbers ? ' Page " counter(page)' : '"'};font:9pt sans-serif;color:#777}` : ''}}.paper{background:${p.color} !important}}`;
@@ -350,6 +350,16 @@ export function mountEditor(root: HTMLElement, host: Host) {
     const draw = () => { const t = q.value.toLowerCase(); list.replaceChildren(...all.filter((b) => (b.getAttribute('aria-label') ?? '').toLowerCase().includes(t)).slice(0, 12).map((b) => h('button.exitem', { type: 'button', onclick: () => { (close as () => void)(); setTimeout(() => { saved = keep; ed.restore(); b.click(); }, 180); } }, h('b', b.getAttribute('aria-label') ?? ''), h('small', b.title.includes('(') ? b.title.slice(b.title.indexOf('(')) : '')))); };
     q.oninput = draw; q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); (list.firstElementChild as HTMLElement | null)?.click(); } };
     draw(); close = modal('Commands', h('div', q, list), [{ label: 'Close' }]);
+  }
+  // ruler: drag the margin marks (1 cm steps of 0.1)
+  for (const side of ['l', 'r'] as const) {
+    const m = ruler.querySelector<HTMLElement>('.rm.' + side)!;
+    m.onmousedown = (e) => {
+      e.preventDefault(); const x0 = e.clientX, v0 = side === 'l' ? doc.page.margin.l : doc.page.margin.r, z = parseFloat(getComputedStyle(paper).zoom) || 1;
+      const mv = (ev: MouseEvent) => { const v = Math.min(8, Math.max(0, Math.round((v0 + (side === 'l' ? 1 : -1) * (ev.clientX - x0) / z / PX) * 10) / 10)); if (side === 'l') doc.page.margin.l = v; else doc.page.margin.r = v; applyPage(); };
+      const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); onInput(); };
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+    };
   }
   // drag a cell's right edge to resize its column
   const edgeCell = (e: MouseEvent) => { const c = (e.target as HTMLElement).closest('td,th') as HTMLTableCellElement | null; if (!c || !body.contains(c)) return null; const r = c.getBoundingClientRect(); return e.clientX > r.right - 5 ? c : null; };
