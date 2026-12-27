@@ -104,3 +104,4 @@ body.inedit{overflow:hidden}
 .tab{border:1px solid var(--border);background:var(--surface);color:var(--muted);padding:7px 14px;border-radius:999px;cursor:pointer;white-space:nowrap;font-weight:500}.tab:hover{color:var(--text)}.tab.on{background:var(--acc);border-color:var(--acc);color:var(--acc-text)}
 .tabs{display:flex;gap:6px;overflow-x:auto;padding:6px 0 14px}.cats{justify-content:center;flex-wrap:wrap}
 .legal h1{margin:12px 0 4px}
+.sheet .dc::first-letter{float:left;font-size:3.6em;line-height:.85;padding:.05em .1em 0 0;font-weight:700;color:var(--accent,#2563eb)}
