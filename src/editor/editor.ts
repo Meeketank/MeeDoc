@@ -30,10 +30,35 @@ export function mountEditor(root: HTMLElement, host: Host) {
   // ---------- paper ----------
   const hdr = h('div.hf.h'), ftr = h('div.hf.f'), wm = h('div.wm'), pageStyle = h('style');
   const paper = h('div.paper', wm, hdr, body, ftr), wrap = h('div.paperwrap', paper), scroller = h('div.scroller', wrap);
+  // Pagination: push blocks that would straddle a page's bottom margin onto the next page. Done with a
+  // generated stylesheet so nothing is written into the document. shortcut: tables and pictures taller than a page just flow across.
+  const pgStyle = document.createElement('style'); document.head.append(pgStyle);
+  let pgT = 0; const paginate = () => {
+    pgStyle.textContent = '';
+    const ph = parseFloat(paper.style.getPropertyValue('--ph')); if (!ph) return;
+    const cs = getComputedStyle(paper), mt = parseFloat(cs.paddingTop), mb = parseFloat(cs.paddingBottom), room = ph - mt - mb;
+    const rules: string[] = []; let shift = 0, prevBreak = false;
+    Array.from(body.children).forEach((el, i) => {
+      const e = el as HTMLElement; const st = getComputedStyle(e); const mtp = parseFloat(st.marginTop) || 0;
+      if (st.display === 'none' || st.position === 'absolute') return;
+      let top = e.offsetTop - mtp + shift, h = e.offsetHeight + mtp, push = 0;
+      const pageOf = (y: number) => Math.floor(Math.max(0, y) / ph);
+      const n = pageOf(top + 1);
+      if (prevBreak && top - n * ph > mt + 1) push = (n + 1) * ph + mt - top;
+      else if (h <= room && top + h > (n + 1) * ph - mb + 1) push = (n + 1) * ph + mt - top;
+      prevBreak = e.classList.contains('pb');
+      if (push > 0) { rules.push(`.sheet>:nth-child(${i + 1}){margin-top:${mtp + push}px !important}`); shift += push; }
+    });
+    pgStyle.textContent = rules.length ? `@media screen{${rules.join('')}}` : '';
+    paper.style.minHeight = `${Math.max(1, Math.ceil((paper.offsetHeight - 2) / ph)) * ph}px`;
+    updateStats();
+  };
+  const schedulePaginate = () => { clearTimeout(pgT); pgT = window.setTimeout(paginate, 120); };
   const applyPage = () => {
     const p = doc.page, [w, ph] = pageDims(p);
     paper.style.cssText = `--w:${w}cm;--ph:${ph * PX}px;--mt:${p.margin.t}cm;--mr:${p.margin.r}cm;--mb:${p.margin.b}cm;--ml:${p.margin.l}cm;--pg:${p.color};--accent:${p.accent || ''};--hf:${p.headFont ? fontStack(p.headFont) : 'inherit'}`;
     body.style.cssText = `font-family:${fontStack(p.font)};font-size:${p.fontSize}pt;line-height:${p.lineHeight};--gap:${p.paraGap}pt;column-count:${p.cols};`; body.dir = p.rtl ? 'rtl' : 'ltr'; body.lang = p.lang;
+    paper.style.minHeight = ''; schedulePaginate();
     paper.classList.toggle('bordered', p.border); paper.classList.toggle('darkpaper', isDark(p.color));
     wm.textContent = p.watermark; hdr.textContent = fillTokens(p.header, doc.title); ftr.textContent = fillTokens(p.footer, doc.title) + (p.pageNumbers ? '   Page 1' : '');
     const m = p.margin; pageStyle.textContent = `@media print{@page{size:${p.landscape ? 'landscape ' : ''}${p.size === 'Letter' ? 'letter' : p.size === 'Legal' ? 'legal' : p.size === 'Tabloid' ? '11in 17in' : p.size};margin:${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm;${p.header ? `@top-center{content:"${fillTokens(p.header, doc.title).replace(/["\\]/g, '')}";font:9pt sans-serif;color:#777}` : ''}${p.footer || p.pageNumbers ? `@bottom-center{content:"${fillTokens(p.footer, doc.title).replace(/["\\]/g, '')}${p.pageNumbers ? ' Page " counter(page)' : '"'};font:9pt sans-serif;color:#777}` : ''}}.paper{background:${p.color} !important}}`;
@@ -58,7 +83,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const save = debounce(() => { void commit(); }, 700);
   const snap = debounce(() => { void addVersion(doc); }, 120_000);
   const stats = debounce(() => updateStats(), 250);
-  function onInput() { body.querySelectorAll('p > ul, p > ol, p > table, p > blockquote, p > h1, p > h2, p > h3, p > pre').forEach((n) => { const p = n.parentElement!; if (p.tagName === 'P' && p.parentElement) p.replaceWith(...Array.from(p.childNodes)); }); dirtyHtml = true; status.textContent = 'Saving...'; status.classList.add('wait'); save(); snap(); stats(); renderSide(); }
+  function onInput() { schedulePaginate(); body.querySelectorAll('p > ul, p > ol, p > table, p > blockquote, p > h1, p > h2, p > h3, p > pre').forEach((n) => { const p = n.parentElement!; if (p.tagName === 'P' && p.parentElement) p.replaceWith(...Array.from(p.childNodes)); }); dirtyHtml = true; status.textContent = 'Saving...'; status.classList.add('wait'); save(); snap(); stats(); renderSide(); }
 
   // ---------- ribbon ----------
   const act = (cmd: string) => () => { try { return document.queryCommandState(cmd); } catch { return false; } };
@@ -239,7 +264,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
 
   // ---------- status bar ----------
   const sWords = h('span'), sPage = h('span'), sRead = h('span');
-  const updateStats = () => { const t = body.innerText, w = countWords(t); const sel = getSelection()?.toString() ?? ''; sWords.textContent = sel ? `${countWords(sel)} of ${w} words` : `${w} words`; const ph = parseFloat(paper.style.getPropertyValue('--ph')) || 1000; const pages = Math.max(1, Math.ceil(body.scrollHeight / (ph - (doc.page.margin.t + doc.page.margin.b) * PX + 0.0001) - 0.0001)); sPage.textContent = `${pages} page${pages > 1 ? 's' : ''} approx.`; sRead.textContent = `${Math.max(1, Math.round(w / 220))} min read`; };
+  const updateStats = () => { const t = body.innerText, w = countWords(t); const sel = getSelection()?.toString() ?? ''; sWords.textContent = sel ? `${countWords(sel)} of ${w} words` : `${w} words`; const ph = parseFloat(paper.style.getPropertyValue('--ph')) || 1000; const pages = Math.max(1, Math.ceil((paper.offsetHeight - 2) / ph)); sPage.textContent = `${pages} page${pages > 1 ? 's' : ''}`; sRead.textContent = `${Math.max(1, Math.round(w / 220))} min read`; };
   const bar = h('footer.status', sWords, sPage, sRead, h('span.sp'), h('button.ib', { type: 'button', 'aria-label': 'Zoom out', onclick: () => { zoomMode = Math.max(0.3, (parseFloat((wrap.style as unknown as Record<string, string>).zoom) || 1) - 0.1); doZoom(); } }, '-'), zoomLbl, h('button.ib', { type: 'button', 'aria-label': 'Zoom in', onclick: () => { zoomMode = Math.min(3, (parseFloat((wrap.style as unknown as Record<string, string>).zoom) || 1) + 0.1); doZoom(); } }, '+'));
 
   // ---------- selection and keys ----------
@@ -384,6 +409,6 @@ export function mountEditor(root: HTMLElement, host: Host) {
   void TEMPLATES;
   return {
     flush: () => commit(), tab: (t: string) => { tab = t; drawTabs(); },
-    destroy() { bye(); offDrive(); document.removeEventListener('selectionchange', onSel); document.removeEventListener('keydown', docKeys); window.removeEventListener('resize', onResize); window.removeEventListener('beforeunload', bye); closePop(); (window as unknown as { speechSynthesis?: SpeechSynthesis }).speechSynthesis?.cancel(); root.classList.remove('ed', 'focus', 'typewriter', 'hasside'); },
+    destroy() { bye(); offDrive(); document.removeEventListener('selectionchange', onSel); document.removeEventListener('keydown', docKeys); window.removeEventListener('resize', onResize); pgStyle.remove(); clearTimeout(pgT); window.removeEventListener('beforeunload', bye); closePop(); (window as unknown as { speechSynthesis?: SpeechSynthesis }).speechSynthesis?.cancel(); root.classList.remove('ed', 'focus', 'typewriter', 'hasside'); },
   };
 }
