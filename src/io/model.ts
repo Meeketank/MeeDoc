@@ -1,12 +1,12 @@
 // A small format-neutral document model. The editor's HTML is read into it once, and every export writer works from it.
 export type Run =
-  | { t: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; size?: number; href?: string; code?: boolean }
+  | { t: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; size?: number; href?: string; code?: boolean; caps?: 'up' | 'small'; sp?: number; uu?: string }
   | { br: true }
   | { img: { src: string; w: number; h: number; alt: string } };
 export type Align = 'left' | 'center' | 'right' | 'justify';
 export type Cell = { blocks: Block[]; bg?: string; colspan?: number; rowspan?: number; header?: boolean; w?: number };
 export type Block =
-  | { k: 'p'; runs: Run[]; align?: Align; style?: 'title' | 'subtitle' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'quote' | 'code'; indent?: number; rtl?: boolean }
+  | { k: 'p'; runs: Run[]; align?: Align; style?: 'title' | 'subtitle' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'quote' | 'code'; indent?: number; rtl?: boolean; ml?: number; mr?: number; ti?: number; mt?: number; mb?: number; lh?: number; bg?: string; bd?: string }
   | { k: 'li'; runs: Run[]; level: number; ordered: boolean; checked?: boolean; align?: Align; start?: number }
   | { k: 'table'; rows: Cell[][] }
   | { k: 'hr' }
@@ -26,6 +26,11 @@ export const hexOf = rgb;
 const HEAD: Record<string, 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'> = { H1: 'h1', H2: 'h2', H3: 'h3', H4: 'h4', H5: 'h5', H6: 'h6' };
 type Fmt = Omit<Extract<Run, { t: string }>, 't'>;
 
+/** CSS length to points (pt, px, cm, mm, in). Anything else (em, %) is ignored. */
+export function lenPt(v: string): number | undefined {
+  const m = /^(-?[\d.]+)(pt|px|cm|mm|in)$/.exec(v.trim()); if (!m) return undefined;
+  const n = parseFloat(m[1]!); return Math.round(n * ({ pt: 1, px: 0.75, cm: 28.3465, mm: 2.83465, in: 72 } as Record<string, number>)[m[2]!]! * 10) / 10;
+}
 function px2pt(v: string): number | undefined {
   const m = /^([\d.]+)(px|pt)$/.exec(v.trim()); if (!m) return undefined;
   return Math.round((m[2] === 'px' ? parseFloat(m[1]!) * 0.75 : parseFloat(m[1]!)) * 2) / 2;
@@ -51,6 +56,9 @@ function inlineFmt(el: HTMLElement, f: Fmt): Fmt {
   if (st.backgroundColor) o.bg = rgb(st.backgroundColor) ?? o.bg;
   if (st.fontFamily) o.font = st.fontFamily.split(',')[0]!.replace(/["']/g, '').trim();
   if (st.fontSize) o.size = px2pt(st.fontSize) ?? o.size;
+  if (st.textTransform === 'uppercase') o.caps = 'up'; else if (st.fontVariant === 'small-caps' || st.fontVariantCaps === 'small-caps') o.caps = 'small';
+  const ls = lenPt(st.letterSpacing); if (ls) o.sp = ls;
+  if (td && o.u) { const k = st.textDecorationStyle; if (k === 'double' || k === 'dotted' || k === 'dashed' || k === 'wavy') o.uu = k; }
   if (st.verticalAlign === 'super') o.sup = true; else if (st.verticalAlign === 'sub') o.sub = true;
   return o;
 }
@@ -90,7 +98,13 @@ export function blocksOf(root: Node, out: Block[], level: number, f: Fmt) {
     if (style) blk.style = style;
     if (align) blk.align = align;
     if (el?.dir === 'rtl') blk.rtl = true;
-    const ml = el ? parseFloat(el.style.marginLeft) : 0; if (ml > 0) blk.indent = Math.min(8, Math.round(ml / 36));
+    if (el) {
+      const st = el.style, set = <K extends 'ml' | 'mr' | 'ti' | 'mt' | 'mb'>(k: K, v: string) => { const n = lenPt(v); if (n !== undefined && n !== 0) (blk as Record<string, unknown>)[k] = n; };
+      set('ml', st.marginLeft); set('mr', st.marginRight); set('ti', st.textIndent); set('mt', st.marginTop); set('mb', st.marginBottom);
+      const lh = parseFloat(st.lineHeight); if (lh > 0 && /^[\d.]+$/.test(st.lineHeight)) blk.lh = lh;
+      const bg = rgb(st.backgroundColor); if (bg) blk.bg = bg;
+      const bd = st.borderLeftColor || st.borderTopColor || st.borderColor; if (bd && (st.borderLeftStyle || st.borderTopStyle || st.borderStyle || st.border || st.borderLeft || st.borderTop)) blk.bd = rgb(bd) ?? '999999';
+    }
     out.push(blk); run = [];
   };
   for (const c of Array.from(root.childNodes)) {

@@ -25,11 +25,13 @@ function rPr(r: Extract<Run, { t: string }>, base?: { b?: boolean }, link = fals
   if (font) x += `<w:rFonts w:ascii="${esc(fontName(font))}" w:hAnsi="${esc(fontName(font))}" w:cs="${esc(fontName(font))}" w:eastAsia="${esc(fontName(font))}"/>`;
   if (r.b || base?.b) x += '<w:b/><w:bCs/>';
   if (r.i) x += '<w:i/><w:iCs/>';
+  if (r.caps === 'up') x += '<w:caps/>'; else if (r.caps === 'small') x += '<w:smallCaps/>';
   if (r.s) x += '<w:strike/>';
   if (r.color) x += `<w:color w:val="${r.color}"/>`;
+  if (r.sp) x += `<w:spacing w:val="${Math.round(r.sp * 20)}"/>`;
   if (r.size) x += `<w:sz w:val="${Math.round(r.size * 2)}"/><w:szCs w:val="${Math.round(r.size * 2)}"/>`;
+  if (r.u) x += `<w:u w:val="${({ double: 'double', dotted: 'dotted', dashed: 'dash', wavy: 'wave' } as Record<string, string>)[r.uu ?? ''] ?? 'single'}"/>`;
   if (r.bg) x += `<w:shd w:val="clear" w:color="auto" w:fill="${r.bg}"/>`;
-  if (r.u) x += '<w:u w:val="single"/>';
   if (r.sup) x += '<w:vertAlign w:val="superscript"/>'; else if (r.sub) x += '<w:vertAlign w:val="subscript"/>';
   return x ? `<w:rPr>${x}</w:rPr>` : '';
 }
@@ -69,9 +71,13 @@ async function blockXml(b: Block, ctx: Ctx): Promise<string> {
     ctx.last = undefined;
     let pp = '';
     const sid = styleId(b.style); if (sid) pp += `<w:pStyle w:val="${sid}"/>`;
+    if (b.bd) pp += `<w:pBdr>${['top', 'left', 'bottom', 'right'].map((x) => `<w:${x} w:val="single" w:sz="6" w:space="4" w:color="${b.bd}"/>`).join('')}</w:pBdr>`;
+    if (b.bg) pp += `<w:shd w:val="clear" w:color="auto" w:fill="${b.bg}"/>`;
     if (b.rtl) pp += '<w:bidi/>';
+    if (b.mt !== undefined || b.mb !== undefined || b.lh) pp += `<w:spacing${b.mt !== undefined ? ` w:before="${Math.round(b.mt * 20)}"` : ''}${b.mb !== undefined ? ` w:after="${Math.round(b.mb * 20)}"` : ''}${b.lh ? ` w:line="${Math.round(b.lh * 240)}" w:lineRule="auto"` : ''}/>`;
+    const L = b.ml ?? (b.indent ? b.indent * 36 : 0);
+    if (L || b.mr || b.ti) pp += `<w:ind${L ? ` w:left="${Math.round(L * 20)}"` : ''}${b.mr ? ` w:right="${Math.round(b.mr * 20)}"` : ''}${b.ti ? (b.ti > 0 ? ` w:firstLine="${Math.round(b.ti * 20)}"` : ` w:hanging="${Math.round(-b.ti * 20)}"`) : ''}/>`;
     if (b.align) pp += `<w:jc w:val="${JC[b.align]}"/>`;
-    if (b.indent) pp += `<w:ind w:left="${b.indent * 720}"/>`;
     return `<w:p>${pp ? `<w:pPr>${pp}</w:pPr>` : ''}${await runsXml(b.runs, ctx)}</w:p>`;
   }
   // list item: a new numbering instance restarts the count whenever a new numbered list begins

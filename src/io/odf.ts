@@ -21,10 +21,12 @@ export async function modelToOdt(blocks: Block[], page: PageSetup = DEFAULT_PAGE
     const key = a.join(' '); if (!spans.has(key)) spans.set(key, `T${spans.size + 1}`);
     return spans.get(key)!;
   };
-  const ps = (b: { align?: string; style?: string; indent?: number; rtl?: boolean }) => {
+  const ps = (b: { align?: string; style?: string; indent?: number; rtl?: boolean; ml?: number; mr?: number; ti?: number; mt?: number; mb?: number; lh?: number; bg?: string; bd?: string }) => {
     const base = b.style ? { title: 'Title', subtitle: 'Subtitle', h1: 'Heading_20_1', h2: 'Heading_20_2', h3: 'Heading_20_3', h4: 'Heading_20_4', h5: 'Heading_20_5', h6: 'Heading_20_6', quote: 'Quotations', code: 'Preformatted_20_Text' }[b.style] : undefined;
-    if (!b.align && !b.indent && !b.rtl) return base ?? 'Standard';
-    const props = [b.align ? `fo:text-align="${b.align === 'justify' ? 'justify' : b.align}"` : '', b.indent ? `fo:margin-left="${b.indent * 1.27}cm"` : '', b.rtl ? 'style:writing-mode="rl-tb"' : ''].filter(Boolean).join(' ');
+    const x = b as { ml?: number; mr?: number; ti?: number; mt?: number; mb?: number; lh?: number; bg?: string; bd?: string };
+    if (!b.align && !b.indent && !b.rtl && !x.ml && !x.mr && !x.ti && x.mt === undefined && x.mb === undefined && !x.lh && !x.bg && !x.bd) return base ?? 'Standard';
+    const cm = (pt: number) => `${(pt / 28.3465).toFixed(2)}cm`;
+    const props = [b.align ? `fo:text-align="${b.align === 'justify' ? 'justify' : b.align}"` : '', x.ml || b.indent ? `fo:margin-left="${x.ml ? cm(x.ml) : b.indent! * 1.27 + 'cm'}"` : '', x.mr ? `fo:margin-right="${cm(x.mr)}"` : '', x.ti ? `fo:text-indent="${cm(x.ti)}"` : '', x.mt !== undefined ? `fo:margin-top="${cm(x.mt)}"` : '', x.mb !== undefined ? `fo:margin-bottom="${cm(x.mb)}"` : '', x.lh ? `fo:line-height="${Math.round(x.lh * 100)}%"` : '', x.bg ? `fo:background-color="#${x.bg}"` : '', x.bd ? `fo:border="0.75pt solid #${x.bd}"` : '', b.rtl ? 'style:writing-mode="rl-tb"' : ''].filter(Boolean).join(' ');
     const key = `${base ?? 'Standard'}|${props}`; if (!pstyles.has(key)) pstyles.set(key, `P${pstyles.size + 1}`);
     return pstyles.get(key)!;
   };

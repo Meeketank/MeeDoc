@@ -1,15 +1,5 @@
 import './handoff';
-import '@fontsource-variable/inter';
-import '@fontsource/carlito/400.css'; import '@fontsource/carlito/700.css'; import '@fontsource/carlito/400-italic.css'; import '@fontsource/carlito/700-italic.css';
-import '@fontsource/caladea/400.css'; import '@fontsource/caladea/700.css'; import '@fontsource/caladea/400-italic.css';
-import '@fontsource/tinos/400.css'; import '@fontsource/tinos/700.css'; import '@fontsource/tinos/400-italic.css';
-import '@fontsource/arimo/400.css'; import '@fontsource/arimo/700.css'; import '@fontsource/arimo/400-italic.css';
-import '@fontsource/cousine/400.css'; import '@fontsource/cousine/700.css';
-import '@fontsource/lora/400.css'; import '@fontsource/lora/700.css'; import '@fontsource/merriweather/400.css'; import '@fontsource/merriweather/700.css';
-import '@fontsource/playfair-display/400.css'; import '@fontsource/playfair-display/700.css'; import '@fontsource/poppins/400.css'; import '@fontsource/poppins/700.css';
-import '@fontsource/montserrat/400.css'; import '@fontsource/montserrat/700.css'; import '@fontsource/nunito/400.css'; import '@fontsource/nunito/700.css';
-import '@fontsource/open-sans/400.css'; import '@fontsource/open-sans/700.css'; import '@fontsource/roboto/400.css'; import '@fontsource/roboto/700.css';
-import '@fontsource/noto-sans-devanagari/400.css'; import '@fontsource/noto-sans-devanagari/700.css';
+import './fonts';
 import './base.css';
 import './style.css';
 import { MAKER, MEE_APPS } from './apps';
