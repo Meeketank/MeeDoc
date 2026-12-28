@@ -112,3 +112,19 @@ body.inedit{overflow:hidden}
 .rm{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize;z-index:2}.rm:after{content:"";position:absolute;top:3px;bottom:3px;left:4px;width:2px;background:#2563eb;border-radius:1px}
 .rm.l{left:calc(var(--ml) - 5px)}.rm.r{right:calc(var(--mr) - 5px)}
 @media print{.ruler{display:none}}
+
+/* Word-style Home ribbon */
+.rb .rbl,.rb>span{white-space:nowrap}
+.stack{display:flex;flex-direction:column;align-items:stretch;gap:0}.stack .rb{justify-content:flex-start;height:28px;padding:0 8px;gap:6px}
+.pastebtn{display:inline-flex;flex-direction:column;align-items:center}.pastebtn>.rb{flex-direction:column;height:56px;padding:4px 10px;gap:2px}.pastebtn>.rb svg{width:28px;height:28px}
+.pastebtn>.rb:last-child{height:18px;padding:0}
+.gallery{display:flex;align-items:stretch;gap:4px;border:1px solid var(--border);border-radius:8px;padding:4px;background:var(--surface);max-width:520px;overflow-x:auto}
+.gtile{display:flex;align-items:center;justify-content:center;min-width:84px;height:48px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:var(--bg);cursor:pointer;color:var(--fg)}
+.gtile:hover{border-color:var(--accent,#2563eb);background:var(--surface)}
+.gallery .stylebtn{height:auto;align-self:stretch}
+
+.topbtn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.topbtn.share{background:#2563eb;color:#fff;border-color:#2563eb}
+@media (max-width:760px){.topbtn span{display:none}.topbtn.share span{display:none}}
+
+.quick{display:flex;gap:2px;margin-left:8px}.gtile{min-width:62px;font-size:12px;white-space:nowrap}.gallery{max-width:470px}
+.gtile{min-width:74px}.gallery{max-width:520px}
