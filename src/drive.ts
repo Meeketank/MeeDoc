@@ -1,12 +1,12 @@
-// Google Drive backup in the app's own hidden folder (scope drive.appdata): only MeeDoc can see or read these files,
-// they do not show up in the person's Drive, and MeeDoc can touch nothing else in Drive.
-import { firebaseAuth, getState } from './account/account';
+// Google Drive backup. Files are "<title>.meedoc" tagged appProperties app=meedoc, and MeeDoc only lists files with that tag.
+// Access is the narrow drive.file permission the MeeBuilds server holds once for the whole account (so no popup, and the
+// token renews itself). Sync runs by itself: every 20 s, when the tab comes back and when the network returns, and keeps trying.
+import { MEEFORMS_API, getState, idToken } from './account/account';
 import { fromFile, toFile } from './meedocfile';
 import { getDoc, listDocs, putDoc, newDoc, type DocRec } from './store';
 
-const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
-const KEEP = 'meedoc.drive', TOK = 'meedoc.driveToken';
+const KEEP = 'meedoc.drive';
 export type DriveStatus = 'off' | 'ready' | 'syncing' | 'expired' | 'error';
 let status: DriveStatus = localStorage.getItem(KEEP) ? 'expired' : 'off', note = '';
 const subs = new Set<() => void>();
@@ -14,53 +14,62 @@ const set = (s: DriveStatus, n = '') => { status = s; note = n; subs.forEach((f)
 export const driveInfo = () => ({ status, note });
 export const onDrive = (f: () => void) => { subs.add(f); return () => subs.delete(f); };
 
-let token: { t: string; exp: number } | null = (() => { try { const j = JSON.parse(sessionStorage.getItem(TOK) ?? 'null'); return j && j.exp > Date.now() ? j : null; } catch { return null; } })();
-if (token) status = 'ready';
-const live = () => (token && token.exp > Date.now() + 30_000 ? token.t : null);
-
-export async function connectDrive(): Promise<string | null> {
-  try {
-    const { auth, A } = await firebaseAuth();
-    const prov = new A.GoogleAuthProvider(); prov.addScope(SCOPE); prov.setCustomParameters({ prompt: 'select_account', ...(getState().user?.email ? { login_hint: getState().user!.email } : {}) });
-    const r = auth.currentUser ? await A.reauthenticateWithPopup(auth.currentUser, prov).catch(async (e: { code?: string }) => { if (e?.code === 'auth/user-mismatch') throw e; return A.signInWithPopup(auth, prov); }) : await A.signInWithPopup(auth, prov);
-    const t = A.GoogleAuthProvider.credentialFromResult(r)?.accessToken;
-    if (!t) return 'Google did not allow access to the MeeDoc folder in Drive. Try again and tick the Drive permission.';
-    token = { t, exp: Date.now() + 55 * 60_000 }; sessionStorage.setItem(TOK, JSON.stringify(token)); localStorage.setItem(KEEP, '1');
-    set('ready'); return null;
-  } catch (e) {
-    const c = (e as { code?: string })?.code ?? '';
-    if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return null;
-    return c === 'auth/popup-blocked' ? 'Your browser blocked the Google window. Allow pop-ups and try again.' : c === 'auth/user-mismatch' ? 'Choose the same Google account you are signed in with.' : ((e as Error).message || 'Could not connect to Drive.');
-  }
+let tok: { t: string; exp: number } | null = null;
+const live = () => (tok && tok.exp > Date.now() + 30_000 ? tok.t : null);
+async function post(path: string, body: unknown) {
+  const r = await fetch(`${MEEFORMS_API}/api/meegroup/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit' });
+  return { ok: r.ok, status: r.status, j: (await r.json().catch(() => ({}))) as { token?: string; expiresIn?: number; needsLink?: boolean; url?: string; error?: string } };
 }
-export function disconnectDrive() { token = null; sessionStorage.removeItem(TOK); localStorage.removeItem(KEEP); set('off'); }
+class NeedsLink extends Error { constructor(public url: string) { super('Drive needs to be allowed once.'); } }
+async function token(force = false): Promise<string> {
+  const l = live(); if (!force && l) return l;
+  const id = getState().user ? await idToken() : null; if (!id) throw new Error('Sign in to MeeBuilds to use Drive.');
+  let r; try { r = await post('drive-token', { idToken: id }); } catch { throw new Error("Couldn't reach MeeBuilds. Retrying."); }
+  if (r.ok && r.j.token) { tok = { t: r.j.token, exp: Date.now() + Math.min(r.j.expiresIn ?? 3000, 3000) * 1000 }; return tok.t; }
+  if (r.status === 409 || r.j.needsLink) {
+    const ret = location.href.split('#')[0]!;
+    const k = await post('drive-link', { idToken: id, ret }).catch(() => null);
+    if (k?.ok && k.j.url && /^https:\/\//i.test(k.j.url)) throw new NeedsLink(k.j.url);
+  }
+  throw new Error(r.j.error || `MeeBuilds could not reach Google Drive (error ${r.status}).`);
+}
+/** Turns Drive on. Returns a message when something needs the person; sends them to Google once if Drive was never allowed. */
+export async function connectDrive(): Promise<string | null> {
+  try { await token(true); localStorage.setItem(KEEP, '1'); set('ready'); startAuto(); return null; }
+  catch (e) { if (e instanceof NeedsLink) { location.assign(e.url); return null; } return (e as Error).message; }
+}
+export function disconnectDrive() { tok = null; localStorage.removeItem(KEEP); set('off'); }
 
-async function call(path: string, init: RequestInit = {}, upload = false): Promise<Response> {
-  const t = live(); if (!t) { set('expired'); throw new Error('Drive needs you to reconnect.'); }
+async function call(path: string, init: RequestInit = {}, upload = false, retry = true): Promise<Response> {
+  let t: string; try { t = await token(); } catch (e) { set('expired', (e as Error).message); throw e; }
   const r = await fetch((upload ? UP : API) + path, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${t}` } });
-  if (r.status === 401) { token = null; sessionStorage.removeItem(TOK); set('expired'); throw new Error('Drive needs you to reconnect.'); }
+  if (r.status === 401 && retry) { tok = null; return call(path, init, upload, false); }
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j as { error?: { message?: string } }).error?.message ?? `Drive error ${r.status}`); }
   return r;
 }
 type Remote = { id: string; name: string; modifiedTime: string; appProperties?: { docId?: string } };
 export async function listRemote(): Promise<Remote[]> {
   const out: Remote[] = []; let page = '';
-  do { const r = await call(`/files?spaces=appDataFolder&pageSize=200&fields=nextPageToken,files(id,name,modifiedTime,appProperties)${page ? '&pageToken=' + page : ''}`); const j = await r.json() as { files: Remote[]; nextPageToken?: string }; out.push(...j.files); page = j.nextPageToken ?? ''; } while (page);
+  do { const r = await call(`/files?q=${encodeURIComponent("appProperties has { key='app' and value='meedoc' } and trashed=false")}&pageSize=200&fields=nextPageToken,files(id,name,modifiedTime,appProperties)${page ? '&pageToken=' + page : ''}`); const j = await r.json() as { files: Remote[]; nextPageToken?: string }; out.push(...j.files); page = j.nextPageToken ?? ''; } while (page);
   return out;
 }
 const multipart = (meta: object, body: string, b: string) => `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
 /** Saves one document to Drive (creates the file the first time). Returns the Drive file id. */
-export async function pushDoc(d: DocRec): Promise<DocRec> {
+export async function pushDoc(d: DocRec, fresh = false): Promise<DocRec> {
+  if (fresh) d = { ...d, driveId: undefined };
   set('syncing');
   try {
-    const meta: Record<string, unknown> = { name: `${d.title.replace(/[\\/]/g, '-').slice(0, 100)}.meedoc`, mimeType: 'application/json', appProperties: { docId: d.id } };
-    if (!d.driveId) meta.parents = ['appDataFolder'];
+    const meta: Record<string, unknown> = { name: `${d.title.replace(/[\\/]/g, '-').slice(0, 100)}.meedoc`, mimeType: 'application/json', appProperties: { app: 'meedoc', docId: d.id } };
     const b = 'mw' + Math.random().toString(36).slice(2), body = multipart(meta, toFile(d), b);
     const r = await call(d.driveId ? `/files/${d.driveId}?uploadType=multipart&fields=id,modifiedTime` : '/files?uploadType=multipart&fields=id,modifiedTime', { method: d.driveId ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body }, true);
     const j = await r.json() as { id: string; modifiedTime: string };
     const nd = { ...d, driveId: j.id, driveAt: Date.parse(j.modifiedTime), dirty: false };
     set('ready'); return nd;
-  } catch (e) { if (status !== 'expired') set('error', (e as Error).message); throw e; }
+  } catch (e) {
+    // an id from the old hidden-folder backup can't be opened with the new permission: save it again as a new file
+    if (!fresh && d.driveId && /not found/i.test((e as Error).message)) return pushDoc(d, true);
+    if (status !== 'expired') set('error', (e as Error).message); throw e;
+  }
 }
 export async function deleteRemote(id: string) { try { await call(`/files/${id}`, { method: 'DELETE' }); } catch { /* already gone or no access */ } }
 
@@ -84,5 +93,20 @@ export async function pullAll(): Promise<{ added: number; updated: number; confl
 }
 /** Pushes every document that changed here since its last Drive save. */
 export async function pushDirty() { for (const d of await listDocs()) if (d.dirty || !d.driveId) { try { await putDoc(await pushDoc(d)); } catch { return; } } }
-export async function pushOne(id: string) { const d = await getDoc(id); if (d && live()) try { const nd = await pushDoc(d); const cur = await getDoc(id); await putDoc({ ...(cur ?? nd), driveId: nd.driveId, driveAt: nd.driveAt, dirty: cur && cur.updated > d.updated ? true : false }); } catch { /* shown in the status chip */ } }
-export const driveReady = () => !!live();
+export async function pushOne(id: string) { const d = await getDoc(id); if (d && driveReady()) try { const nd = await pushDoc(d); const cur = await getDoc(id); await putDoc({ ...(cur ?? nd), driveId: nd.driveId, driveAt: nd.driveAt, dirty: cur && cur.updated > d.updated ? true : false }); } catch { /* shown in the status chip */ } }
+export const driveReady = () => status === 'ready' || status === 'syncing' || status === 'expired' && !!localStorage.getItem(KEEP);
+
+let autoOn = false, busy = false;
+/** Keeps Drive and this browser level without any button: never gives up, picks up again when the tab or network returns. */
+async function tick() {
+  if (busy || !localStorage.getItem(KEEP) || document.hidden) return;
+  busy = true;
+  try { await pullAll(); await pushDirty(); } catch { /* status chip shows it; the next tick tries again */ } finally { busy = false; }
+}
+export function startAuto() {
+  if (autoOn) return; autoOn = true;
+  const go = () => { void tick(); };
+  setInterval(go, 20_000); addEventListener('online', go); addEventListener('focus', go); document.addEventListener('visibilitychange', go);
+  setTimeout(go, 1500);
+}
+if (localStorage.getItem(KEEP)) startAuto();

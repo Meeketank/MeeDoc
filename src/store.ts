@@ -1,4 +1,4 @@
-// Documents live in this browser's IndexedDB. Google Drive (optional) keeps a copy in the app's own hidden folder.
+// Documents live in this browser's IndexedDB. Google Drive (optional) keeps a tagged copy of each document.
 import { DEFAULT_PAGE, type PageSetup } from './io/page';
 export type Comment = { id: string; text: string; by: string; at: number; resolved?: boolean; replies?: { text: string; by: string; at: number }[]; quote?: string };
 export type DocRec = { id: string; title: string; html: string; page: PageSetup; comments: Comment[]; created: number; updated: number; driveId?: string; driveAt?: number; dirty?: boolean; star?: boolean; words: number; suggest?: boolean };

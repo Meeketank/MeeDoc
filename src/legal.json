@@ -20,8 +20,8 @@
    [
     "Google Drive backup (optional)",
     [
-     "If you choose Save to Drive, MeeDoc asks Google for one permission: access to its own hidden application folder in your Google Drive (the drive.appdata permission). Files there are readable only by MeeDoc, do not appear in your Drive list and MeeDoc cannot see any other file in your Drive.",
-     "The copies go from your browser straight to Google. They do not pass through our servers. You can stop the backup at any time and remove MeeDoc's access in your Google Account settings, under Third-party access."
+     "If you choose Save to Drive, MeeDoc uses one narrow Google permission, drive.file, which the MeeBuilds server holds for your account once you allow it. It lets MeeDoc see only the files that MeeBuilds Applications created, never the rest of your Drive. MeeDoc saves each document as a .meedoc file in your Drive and, while you use it, keeps your Drive and this browser level automatically.",
+     "The files go from your browser straight to Google. Only a short-lived access token is requested from the MeeBuilds server, and your documents do not pass through it. You can stop the backup at any time and remove MeeDoc's access in your Google Account settings, under Third-party access."
     ]
    ],
    [

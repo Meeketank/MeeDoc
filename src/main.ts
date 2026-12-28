@@ -35,7 +35,7 @@ const syncSoon = debounce(() => { void pushDirty(); }, 4000);
 async function driveConnect() {
   const s = driveInfo().status;
   if (s === 'ready' || s === 'syncing') {
-    modal('Google Drive backup', h('div', h('p', 'Your documents are backed up to a private MeeDoc folder in your Google Drive. Only MeeDoc can open that folder. It does not show up in your normal Drive list.'), h('p.hint', 'Drive access lasts about an hour in this browser. After that, one tap on Reconnect keeps it going.')), [{ label: 'Stop backup', run: () => { disconnectDrive(); toast('Drive backup is off. Your documents stay on this device.'); } }, { label: 'Sync now', primary: true, run: () => { void sync(true); } }]);
+    modal('Google Drive backup', h('div', h('p', 'Your documents are saved as .meedoc files in your Google Drive and kept level on every device automatically.'), h('p.hint', 'There is nothing to reconnect. If you go offline, MeeDoc keeps trying and catches up by itself.')), [{ label: 'Stop backup', run: () => { disconnectDrive(); toast('Drive backup is off. Your documents stay on this device.'); } }, { label: 'Sync now', primary: true, run: () => { void sync(true); } }]);
     return;
   }
   const err = await connectDrive();
