@@ -56,6 +56,9 @@ const load = () => fb ??= (async () => {
 })().catch((e) => { fb = null; throw e; });
 /** Firebase auth for modules that need it (Drive sign-in). */
 export const firebaseAuth = () => load();
+export const MEEFORMS_API = MEEFORMS;
+/** A fresh Firebase ID token for the signed-in person, or null. */
+export async function idToken(): Promise<string | null> { if (state.status !== 'signedIn') return null; const { auth } = await load(); return (await auth.currentUser?.getIdToken()) ?? null; }
 const store = async () => { const [{ app }, F] = await Promise.all([load(), import('firebase/firestore')]); return { db: F.getFirestore(app), F }; };
 
 const readProfile = async (uid: string): Promise<Profile | null> => { const { db, F } = await store(); const s = await F.getDoc(F.doc(db, 'users', uid)); return s.exists() ? (s.data() as Profile) : null; };
