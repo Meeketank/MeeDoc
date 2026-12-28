@@ -2,6 +2,8 @@ import { h, toast } from '../ui/dom';
 import { icon, tb, refreshActive, menuButton, popover, closePop, colorPanel, modal, debounce } from './ui';
 import * as O from './ops';
 import * as D from './dialogs';
+import * as M from './media';
+import { SHAPES, shapeUri } from './gen';
 import { FONTS, SIZES, LANGS, SPEECH_LANG, MARGINS } from './data';
 import { chartUri, type ChartKind } from './gen';
 import { TEMPLATES } from '../templates';
@@ -149,7 +151,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
     const cells: HTMLElement[] = []; for (let r = 0; r < 8; r++) for (let c = 0; c < 10; c++) { const b = h('button.tc', { type: 'button', 'aria-label': `${r + 1} by ${c + 1}`, onmouseenter: () => { lbl.textContent = `${c + 1} columns by ${r + 1} rows`; cells.forEach((x, i) => x.classList.toggle('on', Math.floor(i / 10) <= r && i % 10 <= c)); }, onclick: () => { closePop(); O.insertTable(ed, r + 1, c + 1); } }); cells.push(b); g.append(b); }
     popover(anchor, h('div', lbl, g));
   };
-  const tableBtn = tb('table', 'Table', () => gridPicker(tableBtn));
+  const tableBtn = tb('table', 'Table', () => gridPicker(tableBtn), { text: 'Table' });
   const insDate = () => O.insertHtml(ed, new Date().toLocaleDateString(undefined, { day: '2-digit', month: 'long', year: 'numeric' }));
   const chartDialog = () => {
     const t = O.curCell(ed)?.closest('table') ?? body.querySelector('table'); if (!t) { toast('Add a table first. Put labels in the first column and numbers in the others.', 'err'); return; }
@@ -158,10 +160,11 @@ export function mountEditor(root: HTMLElement, host: Host) {
     const sel = h('select', { onchange: () => { kind = sel.value as ChartKind; draw(); } }, ...(['column', 'bar', 'line', 'pie'] as const).map((k) => h('option', { value: k }, { column: 'Columns', bar: 'Bars', line: 'Line', pie: 'Pie' }[k]))) as HTMLSelectElement; ttl.oninput = draw; draw();
     modal('Chart from table', h('div', h('div.row2', D.field('Type', sel), D.field('Title', ttl)), prev), [{ label: 'Cancel' }, { label: 'Insert chart', primary: true, run: () => { ed.restore(); O.insertHtml(ed, `<img src="${chartUri(kind, data.labels, data.series, ttl.value)}" alt="${ttl.value.replace(/"/g, '')}" width="560" style="max-width: 100%">`); } }]);
   };
+  const putShape = (uri: string, name: string, w = 200) => O.insertHtml(ed, `<img src="${uri}" alt="${name}" width="${w}" data-shape="1" style="max-width: 100%">`);
   const insert = h('div.rpanel',
     grp('Tables', tableBtn),
-    grp('Illustrations', tb('image', 'Picture', () => D.imageDialog((f) => void O.insertImageFiles(ed, f), (u) => O.insertImageUrl(ed, u))), tb('shape', 'Shapes', () => D.shapeDialog((uri, name) => O.insertHtml(ed, `<img src="${uri}" alt="${name}" width="200" data-shape="1" style="max-width: 100%">`))), tb('chart', 'Chart from a table', chartDialog)),
-    grp('Links', tb('link', 'Link', () => D.linkDialog(getSelection()?.toString() ?? '', (u, t) => O.insertLink(ed, u, t)), { key: 'Ctrl K' }), tb('comment', 'Comment', () => addCommentFlow(), { key: 'Ctrl Alt M' })),
+    grp('Illustrations', tb('image', 'Picture', () => D.imageDialog((f) => void O.insertImageFiles(ed, f), (u) => O.insertImageUrl(ed, u)), { text: 'Pictures' }), tb('image', 'Online pictures (free, with credit)', () => M.stockDialog((d, credit, alt) => O.insertHtml(ed, `<p style="text-align: center"><img src="${d}" alt="${alt.replace(/"/g, '')}" width="480" style="max-width: 100%"></p><p class="caption" style="text-align: center">${credit.replace(/[<>&]/g, '')}</p>`)), { text: 'Online pictures' }), tb('shape', 'All shapes', () => D.shapeDialog(putShape), { text: 'Shapes' }), h('span.shapestrip', ...['rect', 'round', 'ellipse', 'triangle', 'star', 'arrow', 'heart', 'bubble', 'hexagon', 'lightning', 'cloud', 'check'].map((id) => h('button.rb.sm', { type: 'button', title: SHAPES.find((x) => x.id === id)!.name, onmousedown: (e: Event) => e.preventDefault(), onclick: () => putShape(shapeUri(id, '#2563eb', '#1e3a8a'), SHAPES.find((x) => x.id === id)!.name) }, h('img', { src: shapeUri(id, '#2563eb', '#1e3a8a'), alt: '', width: 26, height: 18 })))), tb('sparkle', 'Illustrations', () => M.artDialog((u, n) => putShape(u, n, 320)), { text: 'Illustrations' }), tb('star', 'Icons', () => M.iconsDialog((u, n) => putShape(u, n, 64)), { text: 'Icons' }), tb('wand', 'Draw with your finger or mouse', () => M.drawDialog((u) => putShape(u, 'Drawing', 420)), { text: 'Draw' }), tb('chart', 'Chart from a table', chartDialog, { text: 'Chart' })),
+    grp('Links', tb('link', 'Link', () => D.linkDialog(getSelection()?.toString() ?? '', (u, t) => O.insertLink(ed, u, t)), { key: 'Ctrl K', text: 'Link' }), tb('comment', 'Comment', () => addCommentFlow(), { key: 'Ctrl Alt M', text: 'Comment' })),
     grp('Blocks', tb('hr', 'Divider line', () => O.insertHtml(ed, '<hr><p><br></p>')), tb('pagebreak', 'Page break', () => O.insertHtml(ed, '<div class="pb" contenteditable="false"></div><p><br></p>')), tb('quote', 'Quote', () => O.setBlockStyle(ed, 'quote')), tb('code', 'Code block', () => O.setBlockStyle(ed, 'code')), tb('callout', 'Callout box', () => O.insertHtml(ed, '<table class="callout" style="width: 100%"><tbody><tr><td style="background-color: #eff6ff; border-left: 4px solid #2563eb"><b>Note</b><br>Type here</td></tr></tbody></table><p><br></p>'))),
     grp('Text', tb('toc', 'Table of contents', () => O.insertToc(ed)), tb('footnote', 'Footnote', () => { const t = h('input', { type: 'text', placeholder: 'Footnote text' }) as HTMLInputElement; modal('Footnote', D.field('Note', t), [{ label: 'Cancel' }, { label: 'Add', primary: true, run: () => { if (!t.value.trim()) return false; O.insertFootnote(ed, t.value.trim()); } }]); }), tb('note', 'List of footnotes here', () => O.insertNotesList(ed)), tb('calendar', 'Today\'s date', insDate), tb('equation', 'Equation', () => D.equationDialog('', (html) => O.insertHtml(ed, html))), tb('omega', 'Symbols', () => D.charDialog('symbol', (s) => O.insertHtml(ed, s))), tb('smile', 'Emoji', () => D.charDialog('emoji', (s) => O.insertHtml(ed, s)))));
 

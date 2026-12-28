@@ -128,3 +128,7 @@ body.inedit{overflow:hidden}
 
 .quick{display:flex;gap:2px;margin-left:8px}.gtile{min-width:62px;font-size:12px;white-space:nowrap}.gallery{max-width:470px}
 .gtile{min-width:74px}.gallery{max-width:520px}
+
+.shapestrip{display:inline-flex;flex-wrap:wrap;max-width:230px;gap:2px;align-items:center}.rb.sm{width:34px;height:26px;padding:0}.shapegrid.icons{grid-template-columns:repeat(auto-fill,minmax(56px,1fr))}.shapegrid.stock{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.drawcv{width:100%;max-width:640px;aspect-ratio:16/9;background:repeating-conic-gradient(#e2e8f0 0 25%,#fff 0 50%) 0 0/16px 16px;border:1px solid var(--border);border-radius:8px;touch-action:none;cursor:crosshair;display:block;margin-top:8px}
+.drawbar{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.searchrow{display:flex;gap:8px}.searchrow input{flex:1}

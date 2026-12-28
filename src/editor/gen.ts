@@ -58,6 +58,22 @@ export const SHAPES: { id: string; name: string; svg: (fill: string, stroke: str
   { id: 'line', name: 'Line', svg: (_f, s) => `<path d="M6 40h108" stroke="${s}" stroke-width="4" stroke-linecap="round"/>` },
   { id: 'diamond', name: 'Diamond', svg: (f, s) => `<path d="M60 4 116 40 60 76 4 40z" fill="${f}" stroke="${s}" stroke-width="3" stroke-linejoin="round"/>` },
 ];
+
+const P = (id: string, name: string, d: string, extra = ''): { id: string; name: string; svg: (fill: string, stroke: string) => string } => ({ id, name, svg: (f, s) => `<path d="${d}" fill="${f}" stroke="${s}" stroke-width="3" stroke-linejoin="round" ${extra}/>` });
+SHAPES.push(
+  P('pentagon', 'Pentagon', 'M60 4 116 32 94 76H26L4 32z'), P('hexagon', 'Hexagon', 'M30 4h60l28 36-28 36H30L2 40z'), P('octagon', 'Octagon', 'M36 4h48l32 32v8L84 76H36L4 44v-8z'),
+  P('plus', 'Plus', 'M44 4h32v26h38v20H76v26H44V50H6V30h38z'), P('cross', 'Cross', 'M30 4 60 30 90 4l26 26-26 30 26 20-26 0-30-26-30 26H4l26-20L4 30z'),
+  P('parallel', 'Parallelogram', 'M30 6h86L90 74H4z'), P('trapezoid', 'Trapezoid', 'M30 6h60l28 68H2z'), P('rtriangle', 'Right triangle', 'M6 6v68h108z'),
+  P('chevron', 'Chevron', 'M6 6h62l46 34-46 34H6l46-34z'), P('pentarrow', 'Pentagon arrow', 'M6 14h72l36 26-36 26H6z'),
+  P('uarrow', 'Up arrow', 'M60 4 100 40H76v36H44V40H20z'), P('darrow', 'Down arrow', 'M60 76 20 40h24V4h32v36h24z'), P('larrow', 'Left arrow', 'M114 28H48V10L6 40l42 30V52h66z'),
+  P('lrarrow', 'Two-way arrow', 'M4 40 32 12v16h56V12l28 28-28 28V52H32v16z'), P('uturn', 'Bent arrow', 'M10 76V36q0-26 28-26h50V0l28 20-28 20V30H38q-8 0-8 8v38z'),
+  P('lightning', 'Lightning', 'M70 2 18 46h34L40 78 102 30H66z'), P('moon', 'Moon', 'M74 4A36 36 0 1 0 108 62 44 44 0 0 1 74 4z'),
+  P('cloud', 'Cloud', 'M28 66a20 20 0 0 1-2-40 26 26 0 0 1 48-8 22 22 0 0 1 24 16 18 18 0 0 1-2 32z'), P('check', 'Tick', 'M8 42l14-14 20 20L98 6l14 14-70 70z'),
+  P('banner', 'Ribbon', 'M2 14h116l-18 24 18 24H2l18-24z'), P('callout', 'Rounded callout', 'M16 6h88a12 12 0 0 1 12 12v32a12 12 0 0 1-12 12H72L52 78V62H16A12 12 0 0 1 4 50V18A12 12 0 0 1 16 6z'),
+  P('star6', 'Six-point star', 'M60 2 76 26l28-2-12 26 12 26-28-2L60 78 44 54l-28 2 12-26-12-26 28 2z'),
+  P('burst', 'Burst', 'm60 2 10 16 18-8 2 20 20 2-8 18 16 10-16 10 8 18-20 2-2 20-18-8-10 16-10-16-18 8-2-20-20-2 8-18L2 40l16-10-8-18 20-2 2-20 18 8z'),
+  P('donut', 'Ring', 'M60 4a36 36 0 1 0 .1 0zm0 20a16 16 0 1 1-.1 0z', 'fill-rule="evenodd"'), P('semi', 'Half circle', 'M4 70a56 56 0 0 1 112 0z'), P('drop', 'Drop', 'M60 4C40 30 24 44 24 58a36 24 0 0 0 72 0C96 44 80 30 60 4z'),
+);
 export const shapeUri = (id: string, fill: string, stroke: string) => {
   const sh = SHAPES.find((x) => x.id === id) ?? SHAPES[0]!;
   return 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80" width="240" height="160">${sh.svg(fill, stroke)}</svg>`);
