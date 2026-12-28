@@ -2,7 +2,7 @@
 // Access is the narrow drive.file permission the MeeBuilds server holds once for the whole account (so no popup, and the
 // token renews itself). Sync runs by itself: every 20 s, when the tab comes back and when the network returns, and keeps trying.
 import { MEEFORMS_API, getState, idToken } from './account/account';
-import { fromFile, toFile } from './meedocfile';
+import { openDoc, sealDoc } from './meedocfile';
 import { getDoc, listDocs, putDoc, newDoc, type DocRec } from './store';
 
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
@@ -53,14 +53,14 @@ export async function listRemote(): Promise<Remote[]> {
   do { const r = await call(`/files?q=${encodeURIComponent("appProperties has { key='app' and value='meedoc' } and trashed=false")}&pageSize=200&fields=nextPageToken,files(id,name,modifiedTime,appProperties)${page ? '&pageToken=' + page : ''}`); const j = await r.json() as { files: Remote[]; nextPageToken?: string }; out.push(...j.files); page = j.nextPageToken ?? ''; } while (page);
   return out;
 }
-const multipart = (meta: object, body: string, b: string) => `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
+const multipart = (meta: object, body: Uint8Array, b: string) => new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/octet-stream\r\n\r\n`, body as BlobPart, `\r\n--${b}--`]);
 /** Saves one document to Drive (creates the file the first time). Returns the Drive file id. */
 export async function pushDoc(d: DocRec, fresh = false): Promise<DocRec> {
   if (fresh) d = { ...d, driveId: undefined };
   set('syncing');
   try {
-    const meta: Record<string, unknown> = { name: `${d.title.replace(/[\\/]/g, '-').slice(0, 100)}.meedoc`, mimeType: 'application/json', appProperties: { app: 'meedoc', docId: d.id } };
-    const b = 'mw' + Math.random().toString(36).slice(2), body = multipart(meta, toFile(d), b);
+    const meta: Record<string, unknown> = { name: `${d.title.replace(/[\\/]/g, '-').slice(0, 100)}.meedoc`, mimeType: 'application/octet-stream', appProperties: { app: 'meedoc', docId: d.id } };
+    const b = 'mw' + Math.random().toString(36).slice(2), body = multipart(meta, await sealDoc(d), b);
     const r = await call(d.driveId ? `/files/${d.driveId}?uploadType=multipart&fields=id,modifiedTime` : '/files?uploadType=multipart&fields=id,modifiedTime', { method: d.driveId ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body }, true);
     const j = await r.json() as { id: string; modifiedTime: string };
     const nd = { ...d, driveId: j.id, driveAt: Date.parse(j.modifiedTime), dirty: false };
@@ -82,8 +82,8 @@ async function pull(): Promise<{ added: number; updated: number; conflicts: numb
       const l = local.find((x) => x.driveId === f.id) ?? local.find((x) => x.id === f.appProperties?.docId);
       const at = Date.parse(f.modifiedTime);
       if (l && l.driveId === f.id && (l.driveAt ?? 0) >= at - 1500) continue;
-      const text = await (await call(`/files/${f.id}?alt=media`)).text();
-      let rd: DocRec; try { rd = fromFile(text); } catch { continue; }
+      const bytes = new Uint8Array(await (await call(`/files/${f.id}?alt=media`)).arrayBuffer());
+      let rd: DocRec; try { rd = await openDoc(bytes); } catch { continue; }
       if (!l) { await putDoc({ ...rd, id: f.appProperties?.docId || rd.id, driveId: f.id, driveAt: at, dirty: false }); res.added++; }
       else if (!l.dirty) { await putDoc({ ...rd, id: l.id, driveId: f.id, driveAt: at, dirty: false, star: l.star, suggest: l.suggest }); pulled(l.id); res.updated++; }
       else { const c = newDoc(`${rd.title} (Drive copy)`, rd.html, rd.page); await putDoc({ ...c, comments: rd.comments, words: rd.words }); await putDoc({ ...l, driveId: f.id, driveAt: at }); res.conflicts++; }
