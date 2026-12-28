@@ -3,6 +3,7 @@
 // token renews itself). Sync runs by itself: every 20 s, when the tab comes back and when the network returns, and keeps trying.
 import { MEEFORMS_API, getState, idToken } from './account/account';
 import { fromFile, toFile } from './meedocfile';
+import { unsealText } from './meeseal';
 import { getDoc, listDocs, putDoc, newDoc, type DocRec } from './store';
 
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
@@ -82,7 +83,7 @@ async function pull(): Promise<{ added: number; updated: number; conflicts: numb
       const l = local.find((x) => x.driveId === f.id) ?? local.find((x) => x.id === f.appProperties?.docId);
       const at = Date.parse(f.modifiedTime);
       if (l && l.driveId === f.id && (l.driveAt ?? 0) >= at - 1500) continue;
-      const text = await (await call(`/files/${f.id}?alt=media`)).text();
+      const text = await unsealText(new Uint8Array(await (await call(`/files/${f.id}?alt=media`)).arrayBuffer()));
       let rd: DocRec; try { rd = fromFile(text); } catch { continue; }
       if (!l) { await putDoc({ ...rd, id: f.appProperties?.docId || rd.id, driveId: f.id, driveAt: at, dirty: false }); res.added++; }
       else if (!l.dirty) { await putDoc({ ...rd, id: l.id, driveId: f.id, driveAt: at, dirty: false, star: l.star, suggest: l.suggest }); pulled(l.id); res.updated++; }

@@ -98,3 +98,13 @@ describe('word review marks', () => {
   });
   it('leaves the marks out of plain formats', () => { expect(modelToTxt(htmlToModel('<p>a<del data-by="x">b</del>c</p>'))).toContain('ac'); });
 });
+
+import { seal as _seal } from '../src/meeseal';
+import { fromFile as _from, toFile as _to } from '../src/meedocfile';
+import { unsealText as _un } from '../src/meeseal';
+import { newDoc as _nd } from '../src/store';
+it('still opens a .meedoc that was sealed during the short sealing window', async () => {
+  const d = _nd('Sealed once', '<p>kept</p>');
+  const t = await _un(await _seal(new TextEncoder().encode(_to(d))));
+  expect(_from(t).html).toContain('kept');
+});

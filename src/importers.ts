@@ -3,6 +3,7 @@ import { docxToHtml } from './io/docximport';
 import { odtToHtml } from './io/odf';
 import { csvToHtml, mdToHtml, rtfToHtml, txtToHtml } from './io/text';
 import { fromFile } from './meedocfile';
+import { unsealText } from './meeseal';
 import { countWords, newDoc, type DocRec } from './store';
 
 export const IMPORT_ACCEPT = '.meedoc,.docx,.odt,.rtf,.md,.markdown,.txt,.html,.htm,.csv,.tsv,.epub';
@@ -15,7 +16,7 @@ export async function importFile(f: File): Promise<DocRec> {
   const ext = (f.name.split('.').pop() ?? '').toLowerCase();
   if (f.size > 120 * 1024 * 1024) throw new Error('That file is too large to open in the browser (limit 120 MB).');
   let html = '', title = stem(f.name); let page: Partial<DocRec['page']> | undefined, comments: DocRec['comments'] = [];
-  if (ext === 'meedoc') return fromFile(await decode(f), { id: newDoc().id, driveId: undefined, dirty: true });
+  if (ext === 'meedoc') return fromFile(await unsealText(new Uint8Array(await f.arrayBuffer())).catch(() => decode(f)), { id: newDoc().id, driveId: undefined, dirty: true });
   if (ext === 'docx' || ext === 'dotx') { const r = await docxToHtml(await f.arrayBuffer()); html = r.html; page = r.page; comments = r.comments; if (r.title) title = r.title; }
   else if (ext === 'odt' || ext === 'ott') { const r = await odtToHtml(await f.arrayBuffer()); html = r.html; if (r.title) title = r.title; }
   else if (ext === 'rtf') html = rtfToHtml(await decode(f));
