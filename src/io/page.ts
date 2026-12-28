@@ -3,7 +3,7 @@ export type PageSetup = {
   margin: { t: number; r: number; b: number; l: number }; // centimetres
   cols: number; color: string; header: string; footer: string; watermark: string; pageNumbers: boolean; border: boolean;
   font: string; fontSize: number; lineHeight: number; paraGap: number; // pt, multiple, pt after each paragraph
-  rtl: boolean; lang: string; headFont: string; accent: string; // heading font and accent colour from the chosen theme
+  rtl: boolean; lang: string; headFont: string; accent: string; firstPlain?: boolean; // no header or footer on the first page; heading font and accent colour from the chosen theme
 };
 export const SIZES: Record<PageSetup['size'], [number, number]> = { A4: [21, 29.7], A3: [29.7, 42], A5: [14.8, 21], Letter: [21.59, 27.94], Legal: [21.59, 35.56], Tabloid: [27.94, 43.18] };
 export const DEFAULT_PAGE: PageSetup = { size: 'A4', landscape: false, margin: { t: 2.54, r: 2.54, b: 2.54, l: 2.54 }, cols: 1, color: '#ffffff', header: '', footer: '', watermark: '', pageNumbers: false, border: false, font: 'Calibri', fontSize: 11, lineHeight: 1.15, paraGap: 8, rtl: false, lang: 'en', headFont: '', accent: '' };

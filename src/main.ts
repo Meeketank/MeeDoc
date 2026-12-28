@@ -12,13 +12,13 @@ import { mountEditor } from './editor/editor';
 import { delDoc, getDoc, listDocs, newDoc, putDoc, uid, type DocRec } from './store';
 import { importFile, IMPORT_ACCEPT } from './importers';
 import { TEMPLATES, type Template } from './templates';
-import { connectDrive, deleteRemote, disconnectDrive, driveInfo, driveReady, onDrive, pullAll, pushDirty, pushOne } from './drive';
+import { connectDrive, deleteRemote, disconnectDrive, driveInfo, driveReady, onDrive, onPulled, pullAll, pushDirty, pushOne } from './drive';
 import { debounce } from './editor/ui';
 import LEGAL from './legal.json';
 
 const app = document.getElementById('app')!;
 const root = h('div', { id: 'view' });
-let live: { destroy(keep?: boolean): void } | null = null;
+let live: { destroy(keep?: boolean): void; reload(d: DocRec): void } | null = null;
 
 // ---------- theme: follows the device until a choice is made ----------
 const KEY = 'meedoc.theme';
@@ -31,6 +31,7 @@ const acct = accountButton();
 const author = () => getState().user?.name || 'You';
 
 // ---------- Drive ----------
+onPulled((id) => { if (location.hash === `#/d/${id}`) void getDoc(id).then((d) => { if (d) live?.reload(d); }); else void homeRefresh?.(); });
 const syncSoon = debounce(() => { void pushDirty(); }, 4000);
 async function driveConnect() {
   const s = driveInfo().status;
@@ -49,7 +50,9 @@ const driveBtn = () => { const b = h('button.btn.big.inline.ghost', { type: 'but
 subscribe((st) => { if (!st.user && !st.banned) return; });
 
 // ---------- documents ----------
-async function save(d: DocRec) { await putDoc(d); if (driveReady()) syncSoon(); }
+async function save(d: DocRec) {
+  const old = await getDoc(d.id); if (old) { d.driveId = old.driveId ?? d.driveId; d.driveAt = old.driveAt ?? d.driveAt; } // the open editor does not know about Drive saves made meanwhile
+  await putDoc(d); if (driveReady()) syncSoon(); }
 async function createFrom(t: Template) { const d = newDoc(t.name === 'Blank document' ? 'Untitled document' : t.name, t.html, t.page); await putDoc(d); open(d.id); }
 async function importFiles(files: File[]) {
   let last: DocRec | null = null;
@@ -87,7 +90,7 @@ async function route() {
     document.body.classList.add('inedit');
     const view = h('div', { id: 'edroot' }); app.replaceChildren(view);
     live = mountEditor(view, { doc, author: author(), save, saveDrive: () => { if (driveReady()) syncSoon(); void pushOne(doc.id); }, driveConnect: () => void driveConnect(),
-      goHome: () => { location.hash = ''; }, newDoc: () => void createFrom(TEMPLATES[0]!), openFile: () => picker.click(), duplicate: async () => { await homeHost.duplicate(doc.id); location.hash = ''; toast('Copy made.'); },
+      goHome: () => { location.hash = ''; }, newDoc: () => void createFrom(TEMPLATES[0]!), openHtml: async (t, html, page) => { const d = newDoc(t, html, page); await putDoc(d); open(d.id); }, openFile: () => picker.click(), duplicate: async () => { await homeHost.duplicate(doc.id); location.hash = ''; toast('Copy made.'); },
       remove: () => modal('Delete this document?', h('p', `"${doc.title}" is removed from this device and from Drive. This cannot be undone.`), [{ label: 'Cancel' }, { label: 'Delete', primary: true, run: () => void homeHost.remove(doc.id).then(() => { live?.destroy(false); live = null; location.hash = ''; }) }]), topRight: [acct, themeBtn], theme: () => themeBtn.click() });
     return;
   }
@@ -109,4 +112,4 @@ addEventListener('drop', (e) => { if (document.body.classList.contains('inedit')
 
 void listDocs; void svgIcon;
 route().finally(() => { const s = document.getElementById('splash'); const seen = sessionStorage.getItem('mw.splash'); sessionStorage.setItem('mw.splash', '1'); setTimeout(() => { s?.classList.add('gone'); setTimeout(() => s?.remove(), 600); }, seen ? 0 : 900); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') { /* installable without offline cache for now */ }
+if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((r) => setTimeout(() => r.active?.postMessage([...document.querySelectorAll<HTMLScriptElement>('script[src]')].map((x) => new URL(x.src).pathname).concat(performance.getEntriesByType('resource').map((x) => new URL(x.name)).filter((u) => u.origin === location.origin).map((u) => u.pathname))), 4000)).catch(() => undefined);

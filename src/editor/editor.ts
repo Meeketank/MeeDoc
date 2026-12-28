@@ -6,6 +6,8 @@ import { COVERS, coverHtml, diagramDialog, ART_TEXT } from './extras';
 import * as O from './ops';
 import * as D from './dialogs';
 import * as M from './media';
+import { readList, fillFields, mergeAll, compareHtml, checkText, readingEase, type Issue } from './tools';
+import { importFile, IMPORT_ACCEPT } from '../importers';
 import { SHAPES, shapeUri } from './gen';
 import { FONTS, FONT_GROUPS, SIZES, LANGS, SPEECH_LANG, MARGINS, THEMES } from './data';
 import { chartUri, type ChartKind } from './gen';
@@ -19,7 +21,7 @@ import { driveInfo, onDrive } from '../drive';
 export type Host = {
   doc: DocRec; author: string;
   save(d: DocRec): Promise<void>; saveDrive(): void; driveConnect(): void;
-  goHome(): void; newDoc(): void; openFile(): void; duplicate(): void; remove(): void;
+  goHome(): void; newDoc(): void; openFile(): void; duplicate(): void; remove(): void; openHtml(title: string, html: string, page: DocRec['page']): void;
   topRight: HTMLElement[]; theme(): void;
 };
 /** Other words people type for a command. */
@@ -30,7 +32,8 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const doc = host.doc;
   let dirtyHtml = false, findOn = false, zoomMode: 'fit' | 'page' | number = 'fit';
   const body = h('div.sheet', { contenteditable: 'true', spellcheck: true, role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document text' }) as HTMLElement;
-  body.innerHTML = doc.html;
+  body.innerHTML = doc.html; const lock = () => body.querySelectorAll<HTMLElement>('.eq,.toc,.pb').forEach((x) => { x.contentEditable = 'false'; }); lock();
+  if (body.querySelector('.toc:empty')) O.updateToc({ el: body, changed: () => undefined } as unknown as O.Ed); // templates come with an unfilled contents list
   let saved: Range | null = null;
   const ed: O.Ed = { el: body, comments: doc.comments, author: host.author, focus: () => body.focus({ preventScroll: true }), restore: () => { const cur = getSelection(); if (document.activeElement === body && cur?.rangeCount && body.contains(cur.anchorNode)) return; body.focus({ preventScroll: true }); if (saved) { const s = getSelection()!; s.removeAllRanges(); s.addRange(saved); } }, changed: () => onInput() };
 
@@ -46,17 +49,21 @@ export function mountEditor(root: HTMLElement, host: Host) {
     const ph = pageH(), p = doc.page, web = paper.classList.contains('web'), one = web || p.cols > 1;
     pages = layoutPages(paper, body, pgStyle, ph, !one);
     const H = pages * (ph + GAP) - GAP; paper.style.minHeight = web ? '' : `${H}px`;
-    const mt = p.margin.t * PX, mb = p.margin.b * PX, hd = fillTokens(p.header, doc.title), ft = fillTokens(p.footer, doc.title), U: HTMLElement[] = [], V: HTMLElement[] = [];
+    const mt = p.margin.t * PX, mb = p.margin.b * PX, hd = fillTokens(p.header, doc.title), ft = fillTokens(p.footer, doc.title), U: HTMLElement[] = [], V: HTMLElement[] = []; numberLinks();
     for (let k = 0; k < (web ? 0 : pages); k++) {
       const y = k * (ph + GAP), hh = one ? 'auto' : `${ph}px`;
       if (p.watermark) U.push(h('div.wm', { style: { top: `${y}px`, height: `${ph}px` } }, p.watermark));
       if (k) V.push(h('div.pggap', { style: { top: `${y - GAP - mb}px`, height: `${mb + GAP + mt}px`, borderTopWidth: '0' } }, h('i', { style: { top: `${mb}px`, height: `${GAP}px` } })));
       if (p.border) V.push(h('div.pgborder', { style: one ? { top: '0', bottom: '0' } : { top: `${y}px`, height: hh } }));
+      if (!k && p.firstPlain) continue;
       if (hd) V.push(h('div.hf', { style: { top: `${y + mt / 2 - 6}px` } }, hd));
       const n = [ft, p.pageNumbers ? `Page ${k + 1}` : ''].filter(Boolean).join('   '); if (n) V.push(h('div.hf', { style: one ? { bottom: `${mb / 2 - 6}px` } : { top: `${y + ph - mb / 2 - 6}px` } }, n));
     }
     under.replaceChildren(...U); over.replaceChildren(...V); updateStats();
   };
+  const pageOf = (x: Element) => Math.min(pages, Math.max(1, Math.floor((x.getBoundingClientRect().top - paper.getBoundingClientRect().top) / zoomNow() / (pageH() + GAP)) + 1));
+  /** Page numbers in the contents list and in page references. Runs after the pages are laid out. */
+  const numberLinks = () => { if (paper.classList.contains('web') || doc.page.cols > 1) return; body.querySelectorAll<HTMLElement>('.toc a[href^="#"], a[data-n="page"]').forEach((a) => { const x = body.querySelector(`[id="${a.getAttribute('href')!.slice(1).replace(/\W/g, '')}"]`); if (!x) return; const n = String(pageOf(x)); if (a.dataset.n) { if (a.textContent !== `page ${n}`) a.textContent = `page ${n}`; return; } let s = a.parentElement!.querySelector('.tpn'); if (!s) { s = h('span.tpn'); a.after(s); } if (s.textContent !== n) s.textContent = n; }); };
   const schedulePaginate = () => { clearTimeout(pgT); pgT = window.setTimeout(paginate, 90); };
   /** Centimetre scale that counts outwards from the left margin, like a desktop editor. */
   const drawRuler = () => { const p = doc.page, w = pageDims(p)[0], t: string[] = []; for (let i = -Math.floor(p.margin.l * 2); i <= (w - p.margin.l) * 2; i++) { const x = (p.margin.l + i / 2) * PX; t.push(i % 2 === 0 ? (i && Math.abs(i / 2 - (w - p.margin.l - p.margin.r)) > .25 ? `<text x="${x}" y="13">${Math.abs(i / 2)}</text>` : '') : `<path d="M${x} 7v5"/>`); t.push(`<path d="M${x + PX / 4} 8.500v2"/>`); } ruler.querySelector('.rticks')!.innerHTML = `<svg width="${w * PX}" height="19">${t.join('')}</svg>`; };
@@ -67,7 +74,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
     ruler.style.cssText = paper.style.cssText; drawRuler();
     for (const g of [gallery, root]) { g.style.setProperty('--gh', p.headFont ? fontStack(p.headFont) : fontStack(p.font)); g.style.setProperty('--gb', fontStack(p.font)); g.style.setProperty('--ga', p.accent || 'var(--text)'); }
     paper.classList.toggle('darkpaper', isDark(p.color)); markTheme(); refreshActive(panels);
-    const m = p.margin, q = (t: string) => fillTokens(t, doc.title).replace(/["\\<]/g, ''); pageStyle.textContent = `@media print{@page{size:${p.landscape ? 'landscape ' : ''}${p.size === 'Letter' ? 'letter' : p.size === 'Legal' ? 'legal' : p.size === 'Tabloid' ? '11in 17in' : p.size};margin:${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm;${p.header ? `@top-center{content:"${q(p.header)}";font:9pt sans-serif;color:#777}` : ''}${p.footer || p.pageNumbers ? `@bottom-center{content:"${q(p.footer)}${p.pageNumbers ? ' Page " counter(page)' : '"'};font:9pt sans-serif;color:#777}` : ''}}.paper{background:${p.color} !important}}`;
+    const m = p.margin, q = (t: string) => fillTokens(t, doc.title).replace(/["\\<]/g, ''); pageStyle.textContent = `@media print{@page{size:${p.landscape ? 'landscape ' : ''}${p.size === 'Letter' ? 'letter' : p.size === 'Legal' ? 'legal' : p.size === 'Tabloid' ? '11in 17in' : p.size};margin:${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm;${p.header ? `@top-center{content:"${q(p.header)}";font:9pt sans-serif;color:#777}` : ''}${p.footer || p.pageNumbers ? `@bottom-center{content:"${q(p.footer)}${p.pageNumbers ? ' Page " counter(page)' : '"'};font:9pt sans-serif;color:#777}` : ''}}${p.firstPlain ? '@page :first{@top-center{content:none}@bottom-center{content:none}}' : ''}.paper{background:${p.color} !important}}`;
     doZoom(); paginate();
   };
   const isDark = (c: string) => { const n = parseInt(c.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 90; };
@@ -238,7 +245,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const coverBtn = arrow(rb('cover', 'Cover page', () => popover(coverBtn, h('div.lib', h('div.mihead', 'Cover page'), h('div.covers', ...COVERS.map((c) => h('button.cov', { type: 'button', 'aria-label': `${c.name} cover`, onclick: () => { closePop(); const t = document.createElement('div'); t.innerHTML = coverHtml(c, doc.title, host.author === 'You' ? 'Your name' : host.author, doc.page.accent || '#2563eb'); body.prepend(...Array.from(t.childNodes)); scroller.scrollTop = 0; onInput(); } }, (() => { const p = h('span.covin'); p.innerHTML = coverHtml(c, 'Document title', 'Your name', doc.page.accent || '#2563eb'); return h('span.covbox', p); })(), h('small', c.name)))))), { text: 'Cover page' }));
   const PBR = '<div class="pb" contenteditable="false"></div><p><br></p>';
   const linkGo = () => D.linkDialog(getSelection()?.toString() ?? '', (u, t) => O.insertLink(ed, u, t));
-  const hfGo = () => D.headerFooterDialog(doc.page, (hd, ft, n) => setPage((p) => { p.header = hd; p.footer = ft; p.pageNumbers = n; }));
+  const hfGo = () => D.headerFooterDialog(doc.page, (hd, ft, n, first) => setPage((p) => { p.header = hd; p.footer = ft; p.pageNumbers = n; p.firstPlain = first; }));
   const pageNums = drop('pagenum', 'Page number', () => [{ label: 'Bottom of page', on: doc.page.pageNumbers, icon: 'pagenum', run: () => setPage((p) => { p.pageNumbers = true; }) }, { label: 'Remove page numbers', icon: 'x', run: () => setPage((p) => { p.pageNumbers = false; }) }], 'Page number');
   const callout = (bg: string, line: string, word: string) => () => O.insertHtml(ed, `<table class="callout" style="width: 100%"><tbody><tr><td style="background-color: ${bg}; border-left: 4px solid ${line}"><b>${word}</b><br>Type here</td></tr></tbody></table><p><br></p>`);
   const boxMenu = drop('textbox', 'Text box', () => [{ label: 'Plain box', icon: 'textbox', run: () => O.insertHtml(ed, '<table class="callout" style="width: 100%"><tbody><tr><td style="border: 1px solid #64748b">Type here</td></tr></tbody></table><p><br></p>') }, SEP, { label: 'Note', pic: chipc('#2563eb'), run: callout('#eff6ff', '#2563eb', 'Note') }, { label: 'Tip', pic: chipc('#2f9e44'), run: callout('#ebfbee', '#2f9e44', 'Tip') }, { label: 'Warning', pic: chipc('#f59f00'), run: callout('#fff9db', '#f59f00', 'Warning') }, { label: 'Important', pic: chipc('#e03131'), run: callout('#fff5f5', '#e03131', 'Important') }], 'Text box');
@@ -306,7 +313,39 @@ export function mountEditor(root: HTMLElement, host: Host) {
     group('Table of contents', 'toc', 4, [rb('toc', 'Table of contents from your headings', () => O.insertToc(ed), { text: 'Table of contents', big: true }), rb('refresh', 'Update the table of contents', () => { if (!body.querySelector('.toc')) { toast('Add a table of contents first.', 'err'); return; } O.updateToc(ed); toast('Table of contents updated.'); }, { text: 'Update table', big: true })]),
     group('Footnotes', 'footnote', 3, [rb('footnote', 'Insert footnote', footGo, { key: 'Ctrl Alt F', text: 'Insert footnote', big: true }), rb('notes', 'Numbered list of all footnotes', () => O.insertNotesList(ed), { text: 'List of notes', big: true })]),
     group('Citations', 'cite', 2, [rb('cite', 'Insert citation', citeGo, { text: 'Insert citation', big: true }), rb('biblio', 'List of sources', () => O.insertBibliography(ed), { text: 'List of sources', big: true })]),
-    group('Captions', 'caption', 1, [rb('caption', 'Insert caption', captionGo, { text: 'Insert caption', big: true }), rb('link', 'Link', linkGo, { key: 'Ctrl K', text: 'Link', big: true })]));
+    group('Captions', 'caption', 1, [rb('caption', 'Insert caption', captionGo, { text: 'Insert caption', big: true }), rb('xref', 'Cross reference to a heading, figure or table', () => xrefGo(), { text: 'Cross reference', big: true }), rb('link', 'Link', linkGo, { key: 'Ctrl K', text: 'Link', big: true })]));
+  const xrefGo = () => {
+    const t = Array.from(body.querySelectorAll<HTMLElement>('h1,h2,h3,h4,p.caption')).filter((x) => x.textContent!.trim()); if (!t.length) { toast('Add a heading or a caption first.', 'err'); return; }
+    const short = (x: HTMLElement) => (x.matches('.caption') ? /^\S+ \d+/.exec(x.textContent!.trim())?.[0] : null) ?? x.textContent!.trim();
+    const pick = h('select', { size: Math.min(10, Math.max(4, t.length)), class: 'xlist' }, ...t.map((x, i) => h('option', { value: String(i), selected: i === 0 }, x.textContent!.trim().slice(0, 90)))) as HTMLSelectElement, kind = h('select', h('option', { value: 'text' }, 'Its name'), h('option', { value: 'page' }, 'Its page number')) as HTMLSelectElement;
+    modal('Cross reference', h('div', D.field('Point to', pick), D.field('Show', kind), h('p.hint', 'Ctrl and click jumps there. Use Update table to refresh page numbers.')), [{ label: 'Cancel' }, { label: 'Insert', primary: true, run: () => { const x = t[+pick.value]!; if (!x.id) x.id = 'x' + Math.random().toString(36).slice(2, 9); O.insertInline(ed, `<a href="#${x.id}"${kind.value === 'page' ? ' data-n="page"' : ''}>${(kind.value === 'page' ? `page ${pageOf(x)}` : short(x)).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</a>`); } }]);
+  };
+
+  // -- letters for many people (mail merge)
+  const list = () => { if (!doc.merge) toast('Choose a list of people first.', 'err'); return doc.merge; };
+  const listGo = () => {
+    const box = h('textarea', { rows: 9, placeholder: 'Name, City\nAsha, Pune\nRavi, Goa', value: doc.merge ? [doc.merge.cols, ...doc.merge.rows].map((r) => r.map((c) => (/[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(', ')).join('\n') : '' }) as HTMLTextAreaElement;
+    const file = h('input', { type: 'file', accept: '.csv,.tsv,.txt', hidden: true, onchange: async () => { const f = file.files?.[0]; if (f) box.value = await f.text(); } }) as HTMLInputElement;
+    modal('List of people', h('div', D.field('Paste cells from Excel or Google Sheets, or type them with commas. The first line is the column names.', box), file, h('button.btn.ghost.sm', { type: 'button', onclick: () => file.click() }, 'Open a CSV file')), [{ label: 'Cancel' }, { label: 'Use this list', primary: true, run: () => { const l = readList(box.value); if (!l) { toast('Add a line of column names and at least one person.', 'err'); return false; } doc.merge = l; save(); toast(`${l.rows.length} ${l.rows.length === 1 ? 'person' : 'people'} in the list. Now insert fields.`); return true; } }], { wide: true });
+  };
+  const previewGo = () => {
+    const l = list(); if (!l) return; let i = 0; const page = h('div.sheet.mpreview'), where = h('span.fcount');
+    const draw = () => { page.innerHTML = fillFields(serialize(), l, l.rows[i]!); page.style.fontFamily = fontStack(doc.page.font); where.textContent = `${i + 1} of ${l.rows.length}`; };
+    const go2 = (d: number) => { i = (i + d + l.rows.length) % l.rows.length; draw(); }; draw();
+    modal('Preview letters', h('div', h('div.findrow', h('button.btn.sm.ghost', { type: 'button', onclick: () => go2(-1) }, 'Previous'), where, h('button.btn.sm.ghost', { type: 'button', onclick: () => go2(1) }, 'Next')), page), [{ label: 'Close', primary: true }], { wide: true });
+  };
+  const finishGo = () => { const l = list(); if (!l) return; if (!/\u00ab[^\u00bb<]+\u00bb/.test(body.innerHTML)) { toast('Insert a field first, for example the name.', 'err'); return; } void commit().then(() => host.openHtml(`${doc.title} (${l.rows.length} letters)`, mergeAll(serialize(), l), doc.page)); };
+  const mailings = h('div.rpanel',
+    group('List', 'people', 4, [rb('people', 'Choose the list of people', listGo, { text: 'Choose list', big: true })]),
+    group('Fields', 'field', 3, [drop('field', 'Insert a field from the list', () => { const l = doc.merge; return l ? l.cols.map((c) => ({ label: c, hint: (l.rows[0]?.[l.cols.indexOf(c)] ?? '').slice(0, 24), run: () => O.insertInline(ed, `\u00ab${c.replace(/&/g, '&amp;').replace(/</g, '&lt;')}\u00bb`) })) : [{ label: 'Choose a list first...', icon: 'people', run: listGo }]; }, 'Insert field', true)]),
+    group('Finish', 'letters', 2, [rb('eye2', 'Preview each letter', previewGo, { text: 'Preview letters', big: true }), rb('letters', 'Make one document with a letter for each person', finishGo, { text: 'Make all letters', big: true })]));
+
+  // -- compare with another file
+  const cmpFile = h('input', { type: 'file', accept: IMPORT_ACCEPT, hidden: true, onchange: async () => {
+    const f = cmpFile.files?.[0]; cmpFile.value = ''; if (!f) return;
+    try { const o = await importFile(f); const mine = serialize(); modal('Compare', h('div', h('p', `Which is the newer version?`)), [{ label: `"${o.title.slice(0, 40)}" is newer`, run: () => show(mine, o.html) }, { label: 'This document is newer', primary: true, run: () => show(o.html, mine) }]);
+      const show = (a: string, b: string) => void commit().then(() => host.openHtml(`${doc.title} compared`, compareHtml(a, b, host.author), doc.page)); } catch (e) { toast((e as Error).message || 'Could not open that file.', 'err'); }
+  } }) as HTMLInputElement;
 
   // -- review
   const suggestBtn = arrow(rb('suggest', 'Track changes', () => menu(suggestBtn, [{ label: 'Edit directly', on: !doc.suggest, run: () => setMode('edit') }, { label: 'Suggest changes', on: !!doc.suggest, run: () => setMode('suggest') }]), { text: 'Track changes', big: true, active: () => !!doc.suggest }));
@@ -318,11 +357,12 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const resolve = (ok: boolean) => (b: HTMLElement) => menu(b, [{ label: ok ? 'Accept this change' : 'Reject this change', run: () => { const c = here(CH); if (!c) { toast('Click inside a change first, or use Next.', 'err'); return; } O.resolveChanges(ed, ok, c); } }, { label: ok ? 'Accept all changes' : 'Reject all changes', run: () => { const n = O.hasChanges(ed); O.resolveChanges(ed, ok); toast(n ? `${ok ? 'Accepted' : 'Rejected'} ${n} change${n > 1 ? 's' : ''}.` : 'There are no changes.'); } }]);
   const accBtn = arrow(rb('accept', 'Accept changes', () => resolve(true)(accBtn), { text: 'Accept', big: true })), rejBtn = arrow(rb('reject', 'Reject changes', () => resolve(false)(rejBtn), { text: 'Reject', big: true }));
   const review = h('div.rpanel',
-    group('Proofing', 'spell', 6, [spellBtn, rb('count', 'Word count', () => D.countDialog(body.innerText, getSelection()?.toString() ?? ''), { text: 'Word count', big: true })]),
+    group('Proofing', 'spell', 6, [spellBtn, rb('proof', 'Check writing: spelling slips, repeated words, long sentences', () => setSide('check'), { text: 'Check writing', big: true, active: () => side === 'check' }), rb('count', 'Word count', () => D.countDialog(body.innerText, getSelection()?.toString() ?? ''), { text: 'Word count', big: true })]),
     group('Speech', 'speaker', 2, [rb('speaker', 'Read aloud (selection or whole document)', () => O.speakSelection(ed, speech()), { text: 'Read aloud', big: true })]),
     group('Language', 'globe', 1, [drop('globe', 'Language for spelling, dictation and read aloud', () => LANGS.map(([c, n]) => ({ label: n, on: doc.page.lang === c, run: () => setPage((p) => { p.lang = c; }) })), 'Language', true)]),
     group('Comments', 'comment', 5, [rb('commentNew', 'New comment', () => addCommentFlow(), { key: 'Ctrl Alt M', text: 'New comment', big: true }), rb('commentX', 'Delete this comment', delComment, { text: 'Delete', big: true }), col(rb('prev', 'Previous comment', () => hop('.cm', -1, 'There are no comments.'), { text: 'Previous' }), rb('next', 'Next comment', () => hop('.cm', 1, 'There are no comments.'), { text: 'Next' }), rb('comment', 'Show comments', () => setSide('comments'), { text: 'Show comments', active: () => side === 'comments' }))]),
     group('Changes', 'suggest', 4, [suggestBtn, accBtn, rejBtn, col(rb('prev', 'Previous change', () => hop(CH, -1, 'There are no changes.'), { text: 'Previous' }), rb('next', 'Next change', () => hop(CH, 1, 'There are no changes.'), { text: 'Next' }), rb('outline', 'Changes panel', () => setSide(side === 'changes' ? 'none' : 'changes'), { text: 'Changes panel', active: () => side === 'changes' }))]),
+    group('Compare', 'compare', 2, [rb('compare', 'Compare this document with another file', () => cmpFile.click(), { text: 'Compare', big: true })]),
     group('Protect', 'lock', 3, [rb('lock', 'View only: nobody can type until you turn it off', () => setMode(body.isContentEditable ? 'view' : 'edit'), { text: 'View only', big: true, active: () => !body.isContentEditable })]));
 
   // -- view
@@ -373,7 +413,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
     group('Size', 'autofit', 2, [col(...([['25% of the page', .25], ['50% of the page', .5], ['Full page width', 1]] as const).map(([l, k]) => rb('autofit', l, pic((i) => picW(body.clientWidth * k)(i)), { text: l })))]));
 
   picture.children[1]!.classList.add('grow');
-  const tabs: [string, string, HTMLElement][] = [['home', 'Home', home], ['insert', 'Insert', insert], ['design', 'Design', design], ['layout', 'Layout', layout], ['references', 'References', references], ['review', 'Review', review], ['view', 'View', view], ['help', 'Help', help], ['table', 'Table', tbl], ['picture', 'Picture', picture]];
+  const tabs: [string, string, HTMLElement][] = [['home', 'Home', home], ['insert', 'Insert', insert], ['design', 'Design', design], ['layout', 'Layout', layout], ['references', 'References', references], ['mailings', 'Mailings', mailings], ['review', 'Review', review], ['view', 'View', view], ['help', 'Help', help], ['table', 'Table', tbl], ['picture', 'Picture', picture]];
   let tab = 'home', inTable = false;
   const tabBar = h('div.rtabs', { role: 'tablist', 'aria-label': 'Ribbon tabs' }), panels = h('div.rpanels', { role: 'tabpanel' });
   const ctxOn = (k: string) => (k === 'table' ? inTable : k === 'picture' ? !!curImg : true);
@@ -417,16 +457,24 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const tabRow = h('div.tabrow', tabBar, h('div.tabright', commentsBtn, modeBtn, shareBtn));
 
   // ---------- sidebar ----------
-  type Side = 'none' | 'outline' | 'comments' | 'changes' | 'history'; let side: Side = 'none';
+  type Side = 'none' | 'check' | 'outline' | 'comments' | 'changes' | 'history'; let side: Side = 'none';
   const sideBox = h('aside.side', { hidden: true, 'aria-label': 'Side panel' });
   function setSide(s: Side) { side = side === s ? 'none' : s; sideBox.hidden = side === 'none'; root.classList.toggle('hasside', side !== 'none'); renderSide(); refreshActive(panels); setTimeout(doZoom, 30); }
   function renderSide() {
     if (side === 'none') return;
-    const head = h('div.sidehead', h('div.sidetabs', ...([['outline', 'Outline'], ['comments', 'Comments'], ['changes', 'Changes'], ['history', 'History']] as const).map(([k, l]) => h('button.sidetab' + (k === side ? '.on' : ''), { type: 'button', onclick: () => { side = k; renderSide(); } }, l))), h('button.ib', { type: 'button', 'aria-label': 'Close panel', onclick: () => setSide(side) }, icon('x')));
+    const head = h('div.sidehead', h('div.sidetabs', ...([['outline', 'Outline'], ['comments', 'Comments'], ['changes', 'Changes'], ['history', 'History'], ['check', 'Check']] as const).map(([k, l]) => h('button.sidetab' + (k === side ? '.on' : ''), { type: 'button', onclick: () => { side = k; renderSide(); } }, l))), h('button.ib', { type: 'button', 'aria-label': 'Close panel', onclick: () => setSide(side) }, icon('x')));
     const content = h('div.sidebody');
     if (side === 'outline') {
       const hs = Array.from(body.querySelectorAll<HTMLElement>('h1,h2,h3,h4,[data-t="title"]'));
       content.append(...(hs.length ? hs.map((x) => h('button.olitem.l' + (x.dataset.t ? '1' : x.tagName[1]), { type: 'button', onclick: () => x.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, x.textContent?.trim() || '(empty heading)')) : [h('p.hint', 'Headings you add show here. Click one to jump to it.')]));
+    } else if (side === 'check') {
+      const en = /^en/.test(doc.page.lang), all = Array.from(body.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,td,th,blockquote')).filter((b) => !b.querySelector('p,li,td,h1,h2,h3') && !b.closest('.toc,.eq,pre'));
+      const found = all.flatMap((b) => checkText(b.textContent ?? '', en).map((i) => ({ b, i }))).slice(0, 200), ease = en ? readingEase(body.innerText) : null;
+      const range = (b: HTMLElement, i: Issue) => { const w = document.createTreeWalker(b, 4), r = document.createRange(); let n = 0, on = false; while (w.nextNode()) { const t = w.currentNode as Text; if (!on && i.at < n + t.length) { r.setStart(t, i.at - n); on = true; } if (on && i.end <= n + t.length) { r.setEnd(t, i.end - n); return r; } n += t.length; } return null; };
+      const pick = (b: HTMLElement, i: Issue) => { const r = range(b, i); if (!r || !b.isConnected) { renderSide(); return false; } body.focus({ preventScroll: true }); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); b.scrollIntoView({ block: 'center', behavior: 'smooth' }); return true; };
+      const sample = (b: HTMLElement, i: Issue) => { const t = b.textContent!, a = Math.max(0, i.at - 24), z = Math.min(t.length, Math.min(i.end, i.at + 60) + 24); return h('div.cmq', (a ? '...' : '') + t.slice(a, i.at), h('mark', t.slice(i.at, Math.min(i.end, i.at + 60)).replace(/ /g, '\u00a0')), t.slice(Math.min(i.end, i.at + 60), z) + (z < t.length ? '...' : '')); };
+      content.append(h('button.btn.sm', { type: 'button', onclick: () => renderSide() }, 'Check again'), h('p.hint', `${found.length ? `${found.length} thing${found.length === 1 ? '' : 's'} to look at.` : 'Nothing to fix.'}${ease === null ? '' : ` Reading ease ${ease} of 100, ${ease >= 60 ? 'easy to read' : ease >= 40 ? 'fairly hard' : 'hard to read'}.`} Your text is checked on this device.`),
+        ...found.map(({ b, i }) => h('div.cmcard', h('div.cmm', i.kind), sample(b, i), h('div.cmt', i.tip), h('div.cmact', i.fix === undefined ? null : h('button.lnk', { type: 'button', onclick: () => { if (pick(b, i)) { document.execCommand(i.fix ? 'insertText' : 'delete', false, i.fix); onInput(); renderSide(); } } }, 'Fix'), h('button.lnk', { type: 'button', onclick: () => pick(b, i) }, 'Show')))));
     } else if (side === 'comments') {
       const list = ed.comments.filter((c) => body.querySelector(`.cm[data-id="${c.id}"]`));
       content.append(h('button.btn.sm', { type: 'button', onclick: () => addCommentFlow() }, 'New comment on selection'), ...(list.length ? list.map((c) => h('div.cmcard' + (c.resolved ? '.done' : ''), { id: 'cm-' + c.id, onclick: () => body.querySelector(`.cm[data-id="${c.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) },
@@ -598,7 +646,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
   body.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     const li = t.closest('li'); if (li && li.parentElement?.classList.contains('cl') && e.offsetX < 0 + 24 && t === li) { li.dataset.checked = li.dataset.checked === '1' ? '0' : '1'; onInput(); return; }
-    const a = t.closest('a'); if (a && (e.ctrlKey || e.metaKey)) { window.open(a.getAttribute('href') ?? '', '_blank', 'noopener'); return; }
+    const a = t.closest('a'); if (a && (e.ctrlKey || e.metaKey)) { const to = a.getAttribute('href') ?? ''; if (to[0] === '#') { e.preventDefault(); body.querySelector(`[id="${to.slice(1).replace(/\W/g, '')}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; } window.open(a.getAttribute('href') ?? '', '_blank', 'noopener'); return; }
     const toc = t.closest('.toc a') as HTMLAnchorElement | null; if (toc) { e.preventDefault(); body.querySelector(toc.getAttribute('href') ?? '#none')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     const cm = t.closest<HTMLElement>('.cm'); if (cm) { side = 'none'; setSide('comments'); setTimeout(() => document.getElementById('cm-' + cm.dataset.id)?.scrollIntoView({ block: 'center' })); return; }
     const eq = t.closest<HTMLElement>('.eq'); if (eq) { D.equationDialog(eq.dataset.t ?? '', (html) => { const tmp = document.createElement('div'); tmp.innerHTML = html; eq.replaceWith(tmp.firstElementChild!); onInput(); }); return; }
@@ -647,6 +695,8 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const bye = () => { if (dirtyHtml) { doc.html = serialize(); doc.updated = Date.now(); void host.save(doc); } };
   window.addEventListener('beforeunload', bye);
   return {
+    /** Another device saved this document: show that copy, unless something here is not saved yet. */
+    reload(d: DocRec) { if (dirtyHtml || recT || d.html === doc.html && d.title === doc.title && JSON.stringify(d.page) === JSON.stringify(doc.page)) return; Object.assign(doc, d); ed.comments = doc.comments; title.value = doc.title; const y = scroller.scrollTop; imgSelect(null); body.innerHTML = doc.html; lock(); applyPage(); scroller.scrollTop = y; clearTimeout(recT); recT = 0; hist.push(take()); hi = hist.length - 1; paintUndo(); renderSide(); toast('Updated from your other device.'); },
     flush: () => commit(), tab: (t: string) => { showTab(t); },
     destroy(keep = true) { if (keep) bye(); save.cancel(); snap.cancel(); offDrive(); offGroups(); ro.disconnect(); rp.disconnect(); clearTimeout(recT); document.removeEventListener('selectionchange', onSel); document.removeEventListener('keydown', docKeys); window.removeEventListener('resize', onResize); pgStyle.remove(); clearTimeout(pgT); window.removeEventListener('beforeunload', bye); closePop(); (window as unknown as { speechSynthesis?: SpeechSynthesis }).speechSynthesis?.cancel(); root.classList.remove('ed', 'focus', 'typewriter', 'hasside'); },
   };

@@ -14,9 +14,9 @@ const decode = async (f: File) => { const buf = await f.arrayBuffer(); const u8 
 export async function importFile(f: File): Promise<DocRec> {
   const ext = (f.name.split('.').pop() ?? '').toLowerCase();
   if (f.size > 120 * 1024 * 1024) throw new Error('That file is too large to open in the browser (limit 120 MB).');
-  let html = '', title = stem(f.name); let page: Partial<DocRec['page']> | undefined;
+  let html = '', title = stem(f.name); let page: Partial<DocRec['page']> | undefined, comments: DocRec['comments'] = [];
   if (ext === 'meedoc') return fromFile(await decode(f), { id: newDoc().id, driveId: undefined, dirty: true });
-  if (ext === 'docx' || ext === 'dotx') { const r = await docxToHtml(await f.arrayBuffer()); html = r.html; page = r.page; if (r.title) title = r.title; }
+  if (ext === 'docx' || ext === 'dotx') { const r = await docxToHtml(await f.arrayBuffer()); html = r.html; page = r.page; comments = r.comments; if (r.title) title = r.title; }
   else if (ext === 'odt' || ext === 'ott') { const r = await odtToHtml(await f.arrayBuffer()); html = r.html; if (r.title) title = r.title; }
   else if (ext === 'rtf') html = rtfToHtml(await decode(f));
   else if (ext === 'md' || ext === 'markdown') html = mdToHtml(await decode(f));
@@ -27,6 +27,6 @@ export async function importFile(f: File): Promise<DocRec> {
   else html = txtToHtml(await decode(f));
   html = sanitizeHtml(html) || '<p><br></p>';
   const d = newDoc(title.slice(0, 200), html, page);
-  d.words = countWords(plainOf(html)); d.dirty = true;
+  d.words = countWords(plainOf(html)); d.dirty = true; d.comments = comments;
   return d;
 }

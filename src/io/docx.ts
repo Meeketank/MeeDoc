@@ -1,5 +1,7 @@
 import JSZip from 'jszip';
-import type { Block, Cell, Run } from './model';
+import type { Block, Cell, Mark, Run } from './model';
+import { mathToOmml } from './omml';
+import type { Comment } from '../store';
 import { DEFAULT_PAGE, fillTokens, pageDims, type PageSetup } from './page';
 
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -18,7 +20,7 @@ const styleId = (s?: string) => STYLES.find((x) => x[0] === s)?.[1];
 const fontName = (f: string) => f;
 
 type Num = { ordered: boolean; fmt?: string };
-type Ctx = { rels: string[]; media: Map<string, { name: string; img: ImgBytes }>; imgId: number; relId: number; nums: Num[]; resolve: ImageResolver; last?: { ordered: boolean; level: number; num: number; fmt?: string } };
+type Ctx = { rels: string[]; media: Map<string, { name: string; img: ImgBytes }>; imgId: number; relId: number; nums: Num[]; resolve: ImageResolver; notes: string[]; rev: number; comments: Comment[]; cmLeft: Map<string, number>; cmOpen: Set<string>; last?: { ordered: boolean; level: number; num: number; fmt?: string } };
 
 function rPr(r: Extract<Run, { t: string }>, base?: { b?: boolean }, link = false) {
   let x = link ? '<w:rStyle w:val="Hyperlink"/>' : '';
@@ -38,8 +40,13 @@ function rPr(r: Extract<Run, { t: string }>, base?: { b?: boolean }, link = fals
 }
 
 async function runsXml(runs: Run[], ctx: Ctx, base?: { b?: boolean }): Promise<string> {
-  let out = '';
+  let out = '', cur: string | undefined;
+  const cmNo = (id?: string) => ctx.comments.findIndex((c) => c.id === id);
+  // a comment can run over several paragraphs: open it at its first run, close it after its last one
+  const cmEnd = () => { if (cur === undefined) return; const n = cmNo(cur), left = (ctx.cmLeft.get(cur) ?? 1) - 1; ctx.cmLeft.set(cur, left); if (!left) out += `<w:commentRangeEnd w:id="${n}"/><w:r><w:commentReference w:id="${n}"/></w:r>`; cur = undefined; };
   for (let i = 0; i < runs.length; i++) {
+    cmEnd(); const cm = (runs[i] as { cm?: string }).cm;
+    if (cm && cmNo(cm) >= 0) { cur = cm; if (!ctx.cmOpen.has(cm)) { ctx.cmOpen.add(cm); out += `<w:commentRangeStart w:id="${cmNo(cm)}"/>`; } }
     const r = runs[i]!;
     if ('br' in r) { out += '<w:r><w:br/></w:r>'; continue; }
     if ('img' in r) {
@@ -53,15 +60,22 @@ async function runsXml(runs: Run[], ctx: Ctx, base?: { b?: boolean }): Promise<s
       continue;
     }
     const isLink = !!r.href && /^(https?:|mailto:|tel:)/i.test(r.href);
-    const t = `<w:r>${rPr(r, base, isLink)}<w:t xml:space="preserve">${esc(r.t)}</w:t></w:r>`;
+    let t: string;
+    if (r.fn !== undefined) { ctx.notes.push(r.fn); t = `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${ctx.notes.length}"/></w:r>`; }
+    else if (r.mml) { const m = new DOMParser().parseFromString(r.mml, 'text/html').querySelector('math'); t = m ? mathToOmml(m) : ''; }
+    else t = `<w:r>${rPr(r, base, isLink)}<w:${r.del ? 'delText' : 't'} xml:space="preserve">${esc(r.t)}</w:${r.del ? 'delText' : 't'}></w:r>`;
+    const mark = (tag: string, m: Mark) => `<w:${tag} w:id="${1000 + ++ctx.rev}" w:author="${esc(m.by)}" w:date="${iso(m.at)}">${t}</w:${tag}>`;
+    if (r.del) t = mark('del', r.del); if (r.ins) t = mark('ins', r.ins);
     if (isLink && r.href) {
       const rid = `rIdLink${++ctx.relId}`; ctx.rels.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(r.href)}" TargetMode="External"/>`);
       out += `<w:hyperlink r:id="${rid}">${t}</w:hyperlink>`;
     } else out += t;
   }
+  cmEnd();
   return out;
 }
 
+const iso = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z');
 const JC = { left: 'left', center: 'center', right: 'right', justify: 'both' } as const;
 
 async function blockXml(b: Block, ctx: Ctx): Promise<string> {
@@ -117,7 +131,7 @@ async function tableXml(rows: Cell[][], ctx: Ctx): Promise<string> {
   return x + '</w:tbl><w:p/>';
 }
 
-const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
+const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
 
 function stylesXml(p: PageSetup) {
   const f = esc(p.font), sz = Math.round(p.fontSize * 2), hf = esc(p.headFont || p.font), ac = (p.accent || '#2f5496').replace('#', '');
@@ -146,8 +160,10 @@ function numberingXml(nums: Num[]) {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${NS}><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${lvls(false)}</w:abstractNum><w:abstractNum w:abstractNumId="2"><w:multiLevelType w:val="multilevel"/>${lvls(true)}</w:abstractNum>${nums.map((n, i) => n.fmt ? `<w:abstractNum w:abstractNumId="${i + 3}"><w:multiLevelType w:val="hybridMultilevel"/>${lvls(n.ordered, n.fmt)}</w:abstractNum>` : '').join('')}${nums.map((n, i) => `<w:num w:numId="${i + 1}"><w:abstractNumId w:val="${n.fmt ? i + 3 : n.ordered ? 2 : 1}"/>${n.ordered ? '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>' : ''}</w:num>`).join('')}</w:numbering>`;
 }
 
-export async function modelToDocx(blocks: Block[], page: PageSetup = DEFAULT_PAGE, title = 'Document', resolve: ImageResolver = basicImages): Promise<Blob> {
-  const ctx: Ctx = { rels: [], media: new Map(), imgId: 0, relId: 0, nums: [], resolve };
+export async function modelToDocx(blocks: Block[], page: PageSetup = DEFAULT_PAGE, title = 'Document', resolve: ImageResolver = basicImages, comments: Comment[] = []): Promise<Blob> {
+  const ctx: Ctx = { rels: [], media: new Map(), imgId: 0, relId: 0, nums: [], resolve, notes: [], rev: 0, comments, cmLeft: new Map(), cmOpen: new Set() };
+  const count = (bs: Block[]) => bs.forEach((b) => { if (b.k === 'table') b.rows.forEach((r) => r.forEach((c) => count(c.blocks))); else if ('runs' in b) b.runs.forEach((r) => { const id = (r as { cm?: string }).cm; if (id) ctx.cmLeft.set(id, (ctx.cmLeft.get(id) ?? 0) + 1); }); });
+  count(blocks);
   let body = '';
   for (const b of blocks) body += await blockXml(b, ctx);
   const [w, h] = pageDims(page);
@@ -158,13 +174,19 @@ export async function modelToDocx(blocks: Block[], page: PageSetup = DEFAULT_PAG
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:${kind === 'header' ? 'hdr' : 'ftr'} ${NS}><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${t ? `<w:r><w:rPr><w:color w:val="7F7F7F"/><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">${esc(t)}${num ? '   ' : ''}</w:t></w:r>` : ''}${num}</w:p></w:${kind === 'header' ? 'hdr' : 'ftr'}>`;
   };
   const header = hf(page.header, 'header'), footer = hf(page.footer, 'footer');
-  const sect = `<w:sectPr>${header ? '<w:headerReference w:type="default" r:id="rIdHdr"/>' : ''}${footer ? '<w:footerReference w:type="default" r:id="rIdFtr"/>' : ''}<w:pgSz w:w="${tw(w)}" w:h="${tw(h)}"${page.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(page.margin.t)}" w:right="${tw(page.margin.r)}" w:bottom="${tw(page.margin.b)}" w:left="${tw(page.margin.l)}" w:header="720" w:footer="720" w:gutter="0"/>${page.cols > 1 ? `<w:cols w:num="${page.cols}" w:space="720"/>` : ''}</w:sectPr>`;
+  const sect = `<w:sectPr>${header ? '<w:headerReference w:type="default" r:id="rIdHdr"/>' : ''}${footer ? '<w:footerReference w:type="default" r:id="rIdFtr"/>' : ''}<w:pgSz w:w="${tw(w)}" w:h="${tw(h)}"${page.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(page.margin.t)}" w:right="${tw(page.margin.r)}" w:bottom="${tw(page.margin.b)}" w:left="${tw(page.margin.l)}" w:header="720" w:footer="720" w:gutter="0"/>${page.cols > 1 ? `<w:cols w:num="${page.cols}" w:space="720"/>` : ''}${page.firstPlain ? '<w:titlePg/>' : ''}</w:sectPr>`;
+  const note = (kind: 'comments' | 'footnotes', inner: string) => { zip.file(`word/${kind}.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:${kind} ${NS}>${inner}</w:${kind}>`); rels.push(`<Relationship Id="rId_${kind}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${kind}" Target="${kind}.xml"/>`); return `<Override PartName="/word/${kind}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml"/>`; };
+  const para = (s: string) => `<w:p><w:r><w:t xml:space="preserve">${esc(s)}</w:t></w:r></w:p>`;
   const zip = new JSZip();
   const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="bmp" ContentType="image/bmp"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${header ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}${footer ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : ''}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`;
-  zip.file('[Content_Types].xml', ct);
+  
   zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>');
   zip.file('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(title)}</dc:title><dc:creator>MeeDoc</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</dcterms:created></cp:coreProperties>`);
   const rels = ['<Relationship Id="rIdSt" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>', '<Relationship Id="rIdNum" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>'];
+  let extra = '';
+  if (ctx.cmOpen.size) extra += note('comments', comments.map((c, i) => ctx.cmOpen.has(c.id) ? `<w:comment w:id="${i}" w:author="${esc(c.by)}" w:initials="${esc(c.by.slice(0, 1).toUpperCase())}" w:date="${iso(c.at)}">${c.text.split('\n').map(para).join('')}${(c.replies ?? []).map((r) => para(`${r.by}: ${r.text}`)).join('')}</w:comment>` : '').join(''));
+  if (ctx.notes.length) extra += note('footnotes', `<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>${ctx.notes.map((t, i) => `<w:footnote w:id="${i + 1}"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> ${esc(t)}</w:t></w:r></w:p></w:footnote>`).join('')}`);
+  zip.file('[Content_Types].xml', ct.replace('</Types>', extra + '</Types>'));
   if (header) { rels.push('<Relationship Id="rIdHdr" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>'); zip.file('word/header1.xml', header); }
   if (footer) { rels.push('<Relationship Id="rIdFtr" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'); zip.file('word/footer1.xml', footer); }
   zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.concat(ctx.rels).join('')}</Relationships>`);

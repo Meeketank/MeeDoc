@@ -38,7 +38,7 @@ export async function exportDoc(d: DocRec, kind: ExportKind, author = ''): Promi
   const T = (s: string, t: string) => new Blob([s], { type: t });
   switch (kind) {
     case 'meedoc': return { blob: T(toFile(d), 'application/json'), name: name + '.meedoc' };
-    case 'docx': return { blob: await modelToDocx(model, d.page, d.title, browserImages), name: name + '.docx' };
+    case 'docx': return { blob: await modelToDocx(htmlToModel(d.html, true), d.page, d.title, browserImages, d.comments), name: name + '.docx' };
     case 'odt': return { blob: await modelToOdt(model, d.page, d.title, browserImages), name: name + '.odt' };
     case 'html': return { blob: T(standaloneHtml(d.html, d.title, d.page), 'text/html;charset=utf-8'), name: name + '.html' };
     case 'md': return { blob: T(modelToMd(model), 'text/markdown;charset=utf-8'), name: name + '.md' };

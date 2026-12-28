@@ -74,7 +74,7 @@ export async function pushDoc(d: DocRec, fresh = false): Promise<DocRec> {
 export async function deleteRemote(id: string) { try { await call(`/files/${id}`, { method: 'DELETE' }); } catch { /* already gone or no access */ } }
 
 /** Brings Drive and this browser level. Newer wins; if both changed, the Drive copy is kept as a second document. */
-export async function pullAll(): Promise<{ added: number; updated: number; conflicts: number }> {
+async function pull(): Promise<{ added: number; updated: number; conflicts: number }> {
   set('syncing'); const res = { added: 0, updated: 0, conflicts: 0 };
   try {
     const remote = await listRemote(); const local = await listDocs();
@@ -85,15 +85,31 @@ export async function pullAll(): Promise<{ added: number; updated: number; confl
       const text = await (await call(`/files/${f.id}?alt=media`)).text();
       let rd: DocRec; try { rd = fromFile(text); } catch { continue; }
       if (!l) { await putDoc({ ...rd, id: f.appProperties?.docId || rd.id, driveId: f.id, driveAt: at, dirty: false }); res.added++; }
-      else if (!l.dirty) { await putDoc({ ...rd, id: l.id, driveId: f.id, driveAt: at, dirty: false, star: l.star }); res.updated++; }
+      else if (!l.dirty) { await putDoc({ ...rd, id: l.id, driveId: f.id, driveAt: at, dirty: false, star: l.star, suggest: l.suggest }); pulled(l.id); res.updated++; }
       else { const c = newDoc(`${rd.title} (Drive copy)`, rd.html, rd.page); await putDoc({ ...c, comments: rd.comments, words: rd.words }); await putDoc({ ...l, driveId: f.id, driveAt: at }); res.conflicts++; }
     }
     set('ready'); return res;
   } catch (e) { if (status !== 'expired') set('error', (e as Error).message); throw e; }
 }
+// One Drive job at a time: two saves of a new document at once would make two files.
+let queue: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(f: () => Promise<T>): Promise<T> => { const p = queue.then(f, f); queue = p.catch(() => undefined); return p; };
+let pulled: (id: string) => void = () => undefined;
+/** Tells the editor when a document it may have open was updated from another device. */
+export const onPulled = (f: (id: string) => void) => { pulled = f; };
+async function pushFresh(id: string) {
+  let d = await getDoc(id); if (!d) return;
+  if (d.driveId) { // another device may have saved since: bring that in first, so nothing is overwritten
+    const m = await call(`/files/${d.driveId}?fields=modifiedTime,trashed`).then((r) => r.json() as Promise<{ modifiedTime?: string }>).catch(() => null);
+    if (m?.modifiedTime && Date.parse(m.modifiedTime) > (d.driveAt ?? 0) + 1500) { await pull(); d = (await getDoc(id)) ?? d; if (!d.dirty) return; }
+  }
+  const nd = await pushDoc(d), cur = await getDoc(id);
+  if (cur) await putDoc({ ...cur, driveId: nd.driveId, driveAt: nd.driveAt, dirty: cur.updated > d.updated });
+}
 /** Pushes every document that changed here since its last Drive save. */
-export async function pushDirty() { for (const d of await listDocs()) if (d.dirty || !d.driveId) { try { await putDoc(await pushDoc(d)); } catch { return; } } }
-export async function pushOne(id: string) { const d = await getDoc(id); if (d && driveReady()) try { const nd = await pushDoc(d); const cur = await getDoc(id); await putDoc({ ...(cur ?? nd), driveId: nd.driveId, driveAt: nd.driveAt, dirty: cur && cur.updated > d.updated ? true : false }); } catch { /* shown in the status chip */ } }
+export const pushDirty = () => inTurn(async () => { for (const d of await listDocs()) if (d.dirty || !d.driveId) { try { await pushFresh(d.id); } catch { return; } } });
+export const pushOne = (id: string) => inTurn(async () => { if (driveReady()) try { await pushFresh(id); } catch { /* shown in the status chip */ } });
+export const pullAll = () => inTurn(pull);
 export const driveReady = () => status === 'ready' || status === 'syncing' || status === 'expired' && !!localStorage.getItem(KEEP);
 
 let autoOn = false, busy = false;

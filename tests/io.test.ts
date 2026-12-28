@@ -84,3 +84,17 @@ describe('odt', () => {
     expect(r.html).toContain('<h1'); expect(r.html).toContain('Quarterly report'); expect(r.html).toContain('font-weight: bold'); expect(r.html).toContain('<table>'); expect(r.html).toContain('<ul>'); expect(r.html).toContain('<ol>');
   });
 });
+
+describe('word review marks', () => {
+  it('keeps suggestions, comments, footnotes and equations through docx', async () => {
+    const html = '<p>Start <ins data-by="Asha" data-t="1700000000000">added</ins><del data-by="Asha" data-t="1700000000000">gone</del> <span class="cm" data-id="k1">noted</span></p><p><span class="cm" data-id="k1">more</span> text<sup class="fn" data-t="A note" title="A note">*</sup> <span class="eq" data-t="x"><math><mrow><mfrac><mrow><mi>a</mi></mrow><mrow><mn>2</mn></mrow></mfrac><msqrt><mi>x</mi></msqrt></mrow></math></span></p>';
+    const cm = [{ id: 'k1', text: 'Check this', by: 'Ravi', at: 1700000000000 }];
+    const blob = await modelToDocx(htmlToModel(html, true), undefined, 'T', undefined, cm);
+    const buf = Buffer.from(await blob.arrayBuffer()); writeFileSync('/tmp/meedoc-marks.docx', buf);
+    const r = await docxToHtml(await blob.arrayBuffer());
+    expect(r.html).toMatch(/<ins data-by="Asha" data-t="1700000000000">added<\/ins>/); expect(r.html).toMatch(/<del data-by="Asha"[^>]*>gone<\/del>/);
+    expect(r.html).toContain('data-t="A note"'); expect(r.html).toContain('<mfrac>'); expect(r.html).toContain('<msqrt>'); expect(r.html).toContain('data-t="\\frac{a}{2} \\sqrt{x}"');
+    expect(r.html.match(/class="cm"/g)).toHaveLength(2); expect(r.comments[0]).toMatchObject({ text: 'Check this', by: 'Ravi', quote: 'notedmore' });
+  });
+  it('leaves the marks out of plain formats', () => { expect(modelToTxt(htmlToModel('<p>a<del data-by="x">b</del>c</p>'))).toContain('ac'); });
+});

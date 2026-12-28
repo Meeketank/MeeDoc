@@ -1,7 +1,7 @@
 // Documents live in this browser's IndexedDB. Google Drive (optional) keeps a tagged copy of each document.
 import { DEFAULT_PAGE, type PageSetup } from './io/page';
 export type Comment = { id: string; text: string; by: string; at: number; resolved?: boolean; replies?: { text: string; by: string; at: number }[]; quote?: string };
-export type DocRec = { id: string; title: string; html: string; page: PageSetup; comments: Comment[]; created: number; updated: number; driveId?: string; driveAt?: number; dirty?: boolean; star?: boolean; words: number; suggest?: boolean };
+export type DocRec = { id: string; title: string; html: string; page: PageSetup; comments: Comment[]; created: number; updated: number; driveId?: string; driveAt?: number; dirty?: boolean; star?: boolean; words: number; suggest?: boolean; merge?: { cols: string[]; rows: string[][] } };
 export type Version = { id: string; docId: string; at: number; label: string; html: string; words: number };
 
 let dbp: Promise<IDBDatabase> | null = null;

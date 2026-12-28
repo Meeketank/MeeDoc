@@ -22,7 +22,7 @@ export function fromFile(text: string, base?: Partial<DocRec>): DocRec {
     size: p.size && p.size in SIZES ? p.size : 'A4', landscape: !!p.landscape,
     margin: { t: num(m.t, 2.54, 0, 10), r: num(m.r, 2.54, 0, 10), b: num(m.b, 2.54, 0, 10), l: num(m.l, 2.54, 0, 10) },
     cols: Math.round(num(p.cols, 1, 1, 4)), color: /^#[0-9a-f]{6}$/i.test(p.color ?? '') ? p.color! : '#ffffff',
-    header: str(p.header, 300), footer: str(p.footer, 300), watermark: str(p.watermark, 40), pageNumbers: !!p.pageNumbers, border: !!p.border,
+    header: str(p.header, 300), footer: str(p.footer, 300), watermark: str(p.watermark, 40), pageNumbers: !!p.pageNumbers, firstPlain: !!p.firstPlain, border: !!p.border,
     font: str(p.font, 60) || 'Calibri', fontSize: num(p.fontSize, 11, 6, 72), lineHeight: num(p.lineHeight, 1.15, 0.8, 4), paraGap: num(p.paraGap, 8, 0, 72), rtl: !!p.rtl, lang: str(p.lang, 12) || 'en', headFont: str(p.headFont, 60), accent: /^#[0-9a-f]{6}$/i.test(p.accent ?? '') ? p.accent! : '',
   };
   const html = sanitizeHtml(j.html);

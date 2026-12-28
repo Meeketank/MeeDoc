@@ -1,6 +1,8 @@
 // A small format-neutral document model. The editor's HTML is read into it once, and every export writer works from it.
+/** Who suggested a change, and when (milliseconds). */
+export type Mark = { by: string; at: number };
 export type Run =
-  | { t: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; size?: number; href?: string; code?: boolean; caps?: 'up' | 'small'; sp?: number; uu?: string }
+  | { t: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; size?: number; href?: string; code?: boolean; caps?: 'up' | 'small'; sp?: number; uu?: string; ins?: Mark; del?: Mark; cm?: string; fn?: string; mml?: string }
   | { br: true }
   | { img: { src: string; w: number; h: number; alt: string } };
 export type Align = 'left' | 'center' | 'right' | 'justify';
@@ -24,7 +26,7 @@ const rgb = (v: string): string | undefined => {
 export const hexOf = rgb;
 
 const HEAD: Record<string, 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'> = { H1: 'h1', H2: 'h2', H3: 'h3', H4: 'h4', H5: 'h5', H6: 'h6' };
-type Fmt = Omit<Extract<Run, { t: string }>, 't'>;
+type Fmt = Omit<Extract<Run, { t: string }>, 't'> & { marks?: boolean };
 
 /** CSS length to points (pt, px, cm, mm, in). Anything else (em, %) is ignored. */
 export function lenPt(v: string): number | undefined {
@@ -40,6 +42,8 @@ function inlineFmt(el: HTMLElement, f: Fmt): Fmt {
   const o: Fmt = { ...f }, st = el.style, tag = el.tagName;
   if (tag === 'B' || tag === 'STRONG' || tag === 'TH') o.b = true;
   if (tag === 'I' || tag === 'EM' || tag === 'CITE') o.i = true;
+  if (f.marks && el.dataset.by && (tag === 'INS' || tag === 'DEL')) { o[tag === 'INS' ? 'ins' : 'del'] = { by: el.dataset.by, at: +(el.dataset.t ?? '') || Date.now() }; return o; }
+  if (f.marks && el.classList.contains('cm') && el.dataset.id) o.cm = el.dataset.id;
   if (tag === 'U' || tag === 'INS') o.u = true;
   if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') o.s = true;
   if (tag === 'SUP') o.sup = true;
@@ -70,9 +74,10 @@ function inlineRuns(node: Node, f: Fmt, out: Run[]) {
     const el = c as HTMLElement, tag = el.tagName;
     if (tag === 'BR') { out.push({ br: true }); continue; }
     if (tag === 'IMG') { const w = el.getAttribute('width') || el.style.width, h = el.getAttribute('height') || el.style.height; out.push({ img: { src: el.getAttribute('src') ?? '', w: parseFloat(w) || (el as HTMLImageElement).naturalWidth || 300, h: parseFloat(h) || (el as HTMLImageElement).naturalHeight || 200, alt: el.getAttribute('alt') ?? '' } }); continue; }
-    if (el.classList.contains('eq')) { out.push({ t: el.dataset.t || el.textContent || '', ...f, i: true }); continue; }
+    if (f.marks && el.classList.contains('fn')) { out.push({ t: '', ...f, fn: el.dataset.t || el.title || '' }); continue; }
+    if (el.classList.contains('eq')) { const mm = el.querySelector('math'); if (f.marks && mm) { out.push({ t: el.dataset.t || '', ...f, mml: mm.outerHTML }); continue; } out.push({ t: el.dataset.t || el.textContent || '', ...f, i: true }); continue; }
     if (tag === 'MATH') { out.push({ t: el.textContent ?? '', ...f, i: true }); continue; }
-    if (tag === 'DEL' && el.dataset.by) continue; // a suggested deletion is not part of the finished text
+    if (tag === 'DEL' && el.dataset.by && !f.marks) continue; // a suggested deletion is not part of the finished text
     inlineRuns(el, inlineFmt(el, f), out);
   }
 }
@@ -165,10 +170,11 @@ function listOf(list: HTMLElement, out: Block[], level: number, ordered: boolean
   }
 }
 
-export function htmlToModel(html: string): Block[] {
+/** `marks` keeps suggestions, comments, footnotes and equations as their own runs, for formats that can hold them (Word). */
+export function htmlToModel(html: string, marks = false): Block[] {
   const doc = new DOMParser().parseFromString(`<!doctype html><body>${html}`, 'text/html');
   const out: Block[] = [];
-  blocksOf(doc.body, out, 0, {});
+  blocksOf(doc.body, out, 0, marks ? { marks } : {});
   return out;
 }
 

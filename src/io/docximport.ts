@@ -2,6 +2,8 @@ import JSZip from 'jszip';
 import { DEFAULT_PAGE, SIZES, type PageSetup } from './page';
 import { fontStack } from './fonts';
 import { LIST_FMT } from './docx';
+import { mathToTex, ommlToMath } from './omml';
+import type { Comment } from '../store';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -32,7 +34,7 @@ function readR(rpr: Element | undefined): RProps {
   return o;
 }
 
-export type ImportResult = { html: string; page: PageSetup; title: string };
+export type ImportResult = { html: string; page: PageSetup; title: string; comments: Comment[] };
 
 export async function docxToHtml(data: ArrayBuffer | Blob): Promise<ImportResult> {
   const zip = await JSZip.loadAsync(data);
@@ -103,14 +105,22 @@ export async function docxToHtml(data: ArrayBuffer | Blob): Promise<ImportResult
     return css.join('; ');
   };
 
+  // footnotes, endnotes and comments live in their own files
+  const partText = async (file: string, tag: string) => { const x = await text(`word/${file}.xml`), out = new Map<string, Element>(); if (x) for (const e of Array.from(parse(x).getElementsByTagNameNS(W, tag))) out.set(attr(e, 'id') ?? '', e); return out; };
+  const words = (e: Element) => kids(e, 'p').map((p) => Array.from(p.getElementsByTagNameNS(W, 't')).map((t) => t.textContent).join('')).join('\n').trim();
+  const foot = await partText('footnotes', 'footnote'), endn = await partText('endnotes', 'endnote');
+  const comments: Comment[] = [], cmIds = new Map<string, string>(), cmNow = new Set<string>();
+  for (const [id, e] of await partText('comments', 'comment')) { const own = `w${id}`; cmIds.set(id, own); comments.push({ id: own, text: words(e), by: attr(e, 'author') || 'Unknown', at: Date.parse(attr(e, 'date') ?? '') || Date.now() }); }
+
   async function runHtml(r: Element, inherit: RProps): Promise<string> {
     const p: RProps = { ...inherit, ...styleR(attr(kid(kid(r, 'rPr'), 'rStyle'), 'val')), ...readR(kid(r, 'rPr')) };
     let inner = '';
     for (const c of Array.from(r.children)) {
       const n = c.localName;
-      if (n === 't') inner += esc(c.textContent ?? '');
+      if (n === 't' || n === 'delText') inner += esc(c.textContent ?? '');
       else if (n === 'tab') inner += '&emsp;';
       else if (n === 'br' || n === 'cr') inner += attr(c, 'type') === 'page' ? '\u0000PB\u0000' : '<br>';
+      else if (n === 'footnoteReference' || n === 'endnoteReference') { const e = (n[0] === 'f' ? foot : endn).get(attr(c, 'id') ?? ''); return e ? `<sup class="fn" data-t="${esc(words(e))}" title="${esc(words(e))}">*</sup>` : ''; }
       else if (n === 'noBreakHyphen') inner += '\u2011';
       else if (n === 'sym') { const ch = attr(c, 'char'); if (ch) inner += String.fromCodePoint(parseInt(ch, 16) & 0xffff); }
       else if (n === 'drawing' || n === 'pict') {
@@ -140,12 +150,16 @@ export async function docxToHtml(data: ArrayBuffer | Blob): Promise<ImportResult
     let out = '';
     for (const c of Array.from(par.children)) {
       const n = c.localName;
-      if (n === 'r') out += await runHtml(c, inherit);
+      if (n === 'r') { const x = await runHtml(c, inherit); out += x && cmNow.size && !x.includes('\u0000PB') ? [...cmNow].reduce((t, id) => `<span class="cm" data-id="${id}">${t}</span>`, x) : x; }
+      else if (n === 'commentRangeStart') { const id = cmIds.get(attr(c, 'id') ?? ''); if (id) { cmNow.add(id); const cm = comments.find((k) => k.id === id)!; cm.quote ??= ''; } }
+      else if (n === 'commentRangeEnd') cmNow.delete(cmIds.get(attr(c, 'id') ?? '') ?? '');
+      else if (n === 'oMath' || n === 'oMathPara') for (const m of n === 'oMath' ? [c] : Array.from(c.children).filter((x) => x.localName === 'oMath')) { const mm = ommlToMath(m); out += `<span class="eq" contenteditable="false" data-t="${esc(mathToTex(parse(mm).documentElement))}">${mm}</span>`; }
+      else if (n === 'del' || n === 'ins') { const x = await inlineHtml(c, inherit); if (x) out += `<${n} data-by="${esc(attr(c, 'author') || 'Unknown')}" data-t="${Date.parse(attr(c, 'date') ?? '') || Date.now()}">${x}</${n}>`; }
       else if (n === 'hyperlink') {
         const rid = c.getAttribute('r:id'); const href = rid ? rels.get(rid)?.target : (attr(c, 'anchor') ? '#' + attr(c, 'anchor') : '');
         let inner = ''; for (const r of kids(c, 'r')) inner += await runHtml(r, inherit);
         out += href && /^(https?:|mailto:|tel:|#)/i.test(href) ? `<a href="${esc(href)}">${inner}</a>` : inner;
-      } else if (n === 'ins' || n === 'smartTag' || n === 'sdt' || n === 'sdtContent' || n === 'fldSimple') out += await inlineHtml(c, inherit);
+      } else if (n === 'smartTag' || n === 'sdt' || n === 'sdtContent' || n === 'fldSimple') out += await inlineHtml(c, inherit);
     }
     return out;
   }
@@ -243,11 +257,13 @@ export async function docxToHtml(data: ArrayBuffer | Blob): Promise<ImportResult
       const x = await text('word/' + t); if (!x) return '';
       return Array.from(parse(x).getElementsByTagNameNS(W, 't')).map((e) => e.textContent).join('').trim();
     };
+    if (kid(sect, 'titlePg')) page.firstPlain = true;
     page.header = await grabHF('header'); page.footer = await grabHF('footer');
     if (/page/i.test(page.footer)) { page.pageNumbers = true; page.footer = page.footer.replace(/\s*Page\s*\d*\s*$/i, '').trim(); }
   }
   html = html.replace(/\u0000PB\u0000/g, '<div class="pb"></div>');
   const core = await text('docProps/core.xml');
   const title = core ? (/<dc:title>([^<]*)<\/dc:title>/.exec(core)?.[1] ?? '') : '';
-  return { html, page, title };
+  if (comments.length) { const d = new DOMParser().parseFromString(html, 'text/html'); for (const c of comments) c.quote = Array.from(d.querySelectorAll(`.cm[data-id="${c.id}"]`)).map((x) => x.textContent).join('').slice(0, 120); }
+  return { html, page, title, comments };
 }
