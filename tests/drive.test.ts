@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { DocRec } from '../src/store';
-import { sealText, unsealText } from '../src/meeseal';
 
 const local = new Map<string, DocRec>();
 vi.mock('../src/account/account', () => ({ MEEFORMS_API: 'https://api.test', getState: () => ({ user: {} }), idToken: async () => 'id' }));
@@ -12,8 +11,8 @@ vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
   const j = (o: unknown) => new Response(JSON.stringify(o)); await new Promise((r) => setTimeout(r, 5));
   if (url.includes('drive-token')) return j({ token: 't', expiresIn: 3000 });
   const id = /files\/([^?/]+)/.exec(url)?.[1], m = init.method ?? 'GET';
-  if (m === 'POST' || m === 'PATCH') { const raw = new Uint8Array(await new Promise<ArrayBuffer>((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result as ArrayBuffer); fr.readAsArrayBuffer(init.body as Blob); })), str = new TextDecoder('latin1').decode(raw), a = str.indexOf('\r\n\r\n') + 4, metaText = str.slice(a, str.indexOf('\r\n--', a)), cut = str.indexOf('\r\n\r\n', str.indexOf('application/octet-stream')) + 4, sealed = raw.slice(cut, str.lastIndexOf('\r\n--')); expect(new TextDecoder().decode(sealed)).not.toContain('"html"'); const parts = ['', metaText, await unsealText(sealed)]; const meta = JSON.parse(parts[1]!); const n = id ?? `f${files.size + 1}`, at = stamp(); files.set(n, { body: parts[2]!, at: Date.parse(at), docId: meta.appProperties.docId }); return j({ id: n, modifiedTime: at }); }
-  if (url.includes('alt=media')) return new Response(await sealText(files.get(id!)!.body) as BlobPart);
+  if (m === 'POST' || m === 'PATCH') { const parts = String(init.body).split('\r\n\r\n'); const meta = JSON.parse(parts[1]!.split('\r\n--')[0]!); const n = id ?? `f${files.size + 1}`, at = stamp(); files.set(n, { body: parts[2]!.split('\r\n--')[0]!, at: Date.parse(at), docId: meta.appProperties.docId }); return j({ id: n, modifiedTime: at }); }
+  if (url.includes('alt=media')) return new Response(files.get(id!)!.body);
   if (id) return j({ modifiedTime: new Date(files.get(id)!.at).toISOString() });
   return j({ files: [...files].map(([k, f]) => ({ id: k, name: 'x', modifiedTime: new Date(f.at).toISOString(), appProperties: { docId: f.docId } })) });
 });

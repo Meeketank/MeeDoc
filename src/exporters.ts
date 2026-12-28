@@ -2,7 +2,7 @@ import { htmlToModel } from './io/model';
 import { modelToDocx, type ImageResolver, type ImgBytes } from './io/docx';
 import { modelToOdt, htmlToEpub, standaloneHtml } from './io/odf';
 import { modelToMd, modelToRtf, modelToTxt, modelToCsv } from './io/text';
-import { sealDoc } from './meedocfile';
+import { toFile } from './meedocfile';
 import type { DocRec } from './store';
 
 /** Pictures Word and OpenDocument cannot hold (webp, svg) are redrawn as PNG first. */
@@ -37,7 +37,7 @@ export async function exportDoc(d: DocRec, kind: ExportKind, author = ''): Promi
   const name = safeName(d.title), model = htmlToModel(d.html);
   const T = (s: string, t: string) => new Blob([s], { type: t });
   switch (kind) {
-    case 'meedoc': return { blob: new Blob([await sealDoc(d) as BlobPart], { type: 'application/octet-stream' }), name: name + '.meedoc' };
+    case 'meedoc': return { blob: T(toFile(d), 'application/json'), name: name + '.meedoc' };
     case 'docx': return { blob: await modelToDocx(htmlToModel(d.html, true), d.page, d.title, browserImages, d.comments), name: name + '.docx' };
     case 'odt': return { blob: await modelToOdt(model, d.page, d.title, browserImages), name: name + '.odt' };
     case 'html': return { blob: T(standaloneHtml(d.html, d.title, d.page), 'text/html;charset=utf-8'), name: name + '.html' };

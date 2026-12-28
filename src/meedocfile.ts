@@ -3,17 +3,11 @@ import { sanitizeHtml } from './io/sanitize';
 import { DEFAULT_PAGE, SIZES, type PageSetup } from './io/page';
 import type { Comment, DocRec } from './store';
 import { countWords, newDoc } from './store';
-import { sealText, unsealText } from './meeseal';
 
 export const MEEDOC_MIME = 'application/vnd.meebuilds.meedoc+json';
 export type MeeDocFile = { format: 'meedoc'; version: 1; title: string; created: number; updated: number; page: PageSetup; comments: Comment[]; html: string };
 
 export const toFile = (d: DocRec): string => JSON.stringify({ format: 'meedoc', version: 1, title: d.title, created: d.created, updated: d.updated, page: d.page, comments: d.comments, html: d.html } satisfies MeeDocFile);
-
-/** The .meedoc as it is stored: sealed, so other programs cannot read it. */
-export const sealDoc = (d: DocRec) => sealText(toFile(d));
-/** Opens a sealed or older plain .meedoc. */
-export const openDoc = async (b: Uint8Array, base?: Partial<DocRec>) => fromFile(await unsealText(b), base);
 
 const num = (v: unknown, d: number, lo: number, hi: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
