@@ -1,4 +1,4 @@
-// Every document that enters the editor (opened .meeword, imported file, pasted text, Drive copy) goes through here.
+// Every document that enters the editor (opened .meedoc, imported file, pasted text, Drive copy) goes through here.
 // Allow-list only: unknown tags are unwrapped, unknown attributes and risky style values are dropped.
 const TAGS = new Set('p div span br b strong i em u s strike del ins sub sup a h1 h2 h3 h4 h5 h6 ul ol li table thead tbody tfoot tr td th colgroup col caption img blockquote pre code hr figure figcaption mark small abbr cite q kbd samp var dl dt dd math mi mo mn mrow mfrac msqrt mroot msup msub msubsup mover munder munderover mtext mspace mtable mtr mtd mfenced semantics'.split(' '));
 const DROP = new Set('script style iframe object embed link meta base form input button textarea select svg canvas video audio source template noscript title head'.split(' '));

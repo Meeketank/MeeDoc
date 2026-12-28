@@ -31,7 +31,7 @@ describe('docx', () => {
     const blob = await modelToDocx(htmlToModel(SAMPLE), undefined, 'T');
     const buf = Buffer.from(await blob.arrayBuffer());
     expect(buf.subarray(0, 2).toString()).toBe('PK');
-    writeFileSync('/tmp/meeword-sample.docx', buf);
+    writeFileSync('/tmp/meedoc-sample.docx', buf);
   });
 });
 import { docxToHtml } from '../src/io/docximport';
@@ -72,7 +72,7 @@ import { modelToOdt, odtToHtml } from '../src/io/odf';
 describe('odt', () => {
   it('round trips', async () => {
     const blob = await modelToOdt(htmlToModel(SAMPLE), undefined, 'T');
-    writeFileSync('/tmp/meeword-sample.odt', Buffer.from(await blob.arrayBuffer()));
+    writeFileSync('/tmp/meedoc-sample.odt', Buffer.from(await blob.arrayBuffer()));
     const r = await odtToHtml(await blob.arrayBuffer());
     expect(r.html).toContain('<h1'); expect(r.html).toContain('Quarterly report'); expect(r.html).toContain('font-weight: bold'); expect(r.html).toContain('<table>'); expect(r.html).toContain('<ul>'); expect(r.html).toContain('<ol>');
   });

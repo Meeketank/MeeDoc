@@ -2,7 +2,7 @@ import { htmlToModel } from './io/model';
 import { modelToDocx, type ImageResolver, type ImgBytes } from './io/docx';
 import { modelToOdt, htmlToEpub, standaloneHtml } from './io/odf';
 import { modelToMd, modelToRtf, modelToTxt, modelToCsv } from './io/text';
-import { toFile } from './meewordfile';
+import { toFile } from './meedocfile';
 import type { DocRec } from './store';
 
 /** Pictures Word and OpenDocument cannot hold (webp, svg) are redrawn as PNG first. */
@@ -18,9 +18,9 @@ export const browserImages: ImageResolver = async (src) => {
   } catch { return null; }
 };
 
-export type ExportKind = 'meeword' | 'docx' | 'odt' | 'pdf' | 'html' | 'md' | 'txt' | 'rtf' | 'epub' | 'csv';
+export type ExportKind = 'meedoc' | 'docx' | 'odt' | 'pdf' | 'html' | 'md' | 'txt' | 'rtf' | 'epub' | 'csv';
 export const EXPORTS: { kind: ExportKind; label: string; hint: string }[] = [
-  { kind: 'meeword', label: 'MeeWord (.meeword)', hint: 'Everything, to open again here' },
+  { kind: 'meedoc', label: 'MeeDoc (.meedoc)', hint: 'Everything, to open again here' },
   { kind: 'docx', label: 'Word (.docx)', hint: 'Microsoft Word, Google Docs, LibreOffice' },
   { kind: 'pdf', label: 'PDF (.pdf)', hint: 'Opens the print window, choose Save as PDF' },
   { kind: 'odt', label: 'OpenDocument (.odt)', hint: 'LibreOffice, Google Docs' },
@@ -37,7 +37,7 @@ export async function exportDoc(d: DocRec, kind: ExportKind, author = ''): Promi
   const name = safeName(d.title), model = htmlToModel(d.html);
   const T = (s: string, t: string) => new Blob([s], { type: t });
   switch (kind) {
-    case 'meeword': return { blob: T(toFile(d), 'application/json'), name: name + '.meeword' };
+    case 'meedoc': return { blob: T(toFile(d), 'application/json'), name: name + '.meedoc' };
     case 'docx': return { blob: await modelToDocx(model, d.page, d.title, browserImages), name: name + '.docx' };
     case 'odt': return { blob: await modelToOdt(model, d.page, d.title, browserImages), name: name + '.odt' };
     case 'html': return { blob: T(standaloneHtml(d.html, d.title, d.page), 'text/html;charset=utf-8'), name: name + '.html' };

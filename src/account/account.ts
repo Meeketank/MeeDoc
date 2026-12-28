@@ -1,5 +1,5 @@
-// MeeGroup sign-in for MeeWord: one Google account shared by every MeeApp (same Firebase project as MeeBI,
-// MeeForms and MeeSite). Signing in is optional; every MeeWord feature works without it. Firebase holds only the
+// MeeGroup sign-in for MeeDoc: one Google account shared by every MeeApp (same Firebase project as MeeBI,
+// MeeForms and MeeSite). Signing in is optional; every MeeDoc feature works without it. Firebase holds only the
 // account (name, email, picture, and the phone, organisation and role the person chooses to add).
 // Documents are never sent to our servers. Firebase's code loads only when needed.
 import type { Auth, User } from 'firebase/auth';
@@ -16,7 +16,7 @@ export const FIREBASE_CONFIG = {
   appId: '1:308875272962:web:a0114d8abcd6d6e684d81b',
 };
 const MEEFORMS = 'https://meeforms.meeket.in';
-const HINT = 'meeword.meeketAccount';
+const HINT = 'meedoc.meeketAccount';
 
 export type Account = { uid: string; email: string; name: string; picture: string | null; phone: string; organization: string; jobTitle: string };
 type Profile = { displayName?: string | null; email?: string | null; phone?: string | null; organization?: string | null; jobTitle?: string | null; banned?: boolean };
@@ -117,7 +117,7 @@ export async function saveProfile(d: { name: string; phone: string; organization
   const u = state.user; if (!u) return 'Sign in first.';
   try {
     const { db, F } = await store(), { auth, A } = await load();
-    await F.setDoc(F.doc(db, 'users', u.uid), { displayName: d.name, email: u.email, phone: d.phone, organization: d.organization, jobTitle: d.jobTitle, updatedBy: 'meeword', updatedAt: F.serverTimestamp() }, { merge: true });
+    await F.setDoc(F.doc(db, 'users', u.uid), { displayName: d.name, email: u.email, phone: d.phone, organization: d.organization, jobTitle: d.jobTitle, updatedBy: 'meedoc', updatedAt: F.serverTimestamp() }, { merge: true });
     if (auth.currentUser) await A.updateProfile(auth.currentUser, { displayName: d.name }).catch(() => undefined);
     set({ user: { ...u, name: d.name || u.name, phone: d.phone, organization: d.organization, jobTitle: d.jobTitle }, needsProfile: false, profileDown: false });
     return null;

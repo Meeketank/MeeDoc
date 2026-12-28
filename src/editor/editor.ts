@@ -81,7 +81,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
 
   // ---------- state, saving ----------
   const status = h('span.savestate', { role: 'status' }, 'Saved on this device');
-  const title = h('input.doctitle', { type: 'text', value: doc.title, 'aria-label': 'Document name', maxLength: 200, oninput: () => { doc.title = title.value || 'Untitled document'; document.title = `${doc.title} - MeeWord`; save(); }, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); ed.focus(); } } }) as HTMLInputElement;
+  const title = h('input.doctitle', { type: 'text', value: doc.title, 'aria-label': 'Document name', maxLength: 200, oninput: () => { doc.title = title.value || 'Untitled document'; document.title = `${doc.title} - MeeDoc`; save(); }, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); ed.focus(); } } }) as HTMLInputElement;
   const serialize = () => { const c = body.cloneNode(true) as HTMLElement; c.querySelectorAll('.sel,.selimg').forEach((n) => n.classList.remove('sel', 'selimg')); c.querySelectorAll('img').forEach((i) => { if (!i.getAttribute('class')) i.removeAttribute('class'); }); return c.innerHTML; };
   const commit = async (snapshot = false) => {
     doc.html = serialize(); doc.words = countWords(body.innerText); doc.updated = Date.now(); doc.dirty = true; doc.comments = ed.comments;
@@ -205,12 +205,12 @@ export function mountEditor(root: HTMLElement, host: Host) {
   // ---------- header bar (file menu etc.) ----------
   const fileMenu = menuButton('open', 'File', () => [
     { label: 'New document', icon: 'plus', run: () => void commit().then(host.newDoc) }, { label: 'Open or import a file...', icon: 'upload', run: host.openFile }, { label: '', sep: true, run: () => undefined },
-    { label: 'Save a copy to this device (.meeword)', icon: 'download', hint: 'Ctrl S', run: () => void saveNow() }, { label: 'Save to Google Drive', icon: 'cloud', run: host.driveConnect },
+    { label: 'Save a copy to this device (.meedoc)', icon: 'download', hint: 'Ctrl S', run: () => void saveNow() }, { label: 'Save to Google Drive', icon: 'cloud', run: host.driveConnect },
     { label: 'Download as', icon: 'download', run: () => exportMenu() }, { label: 'Print or save as PDF', icon: 'print', hint: 'Ctrl P', run: () => window.print() },
     { label: 'Copy with formatting (paste into Google Docs or Word)', icon: 'copy', run: () => void copyRich() }, { label: 'Make a copy', icon: 'copy', run: () => void commit().then(host.duplicate) }, { label: '', sep: true, run: () => undefined },
     { label: 'Version history', icon: 'history', run: () => setSide('history') }, { label: 'Document properties', icon: 'info', run: () => D.propsDialog(doc, (t, l, r) => { doc.title = t; title.value = t; doc.page.lang = l; doc.page.rtl = r; applyPage(); onInput(); }) }, { label: 'Delete document', icon: 'trash', run: host.remove },
   ], 'File');
-  async function saveNow() { await commit(true); const r = await exportDoc(doc, 'meeword'); if (r) download(r.blob, r.name); toast('Saved. The .meeword file is in your downloads.'); }
+  async function saveNow() { await commit(true); const r = await exportDoc(doc, 'meedoc'); if (r) download(r.blob, r.name); toast('Saved. The .meedoc file is in your downloads.'); }
   function exportMenu() {
     modal('Download as', h('div.explist', ...EXPORTS.map((x) => h('button.exitem', { type: 'button', onclick: async () => { if (x.kind === 'pdf') { window.print(); return; } try { await commit(); const r = await exportDoc(doc, x.kind as ExportKind, host.author); if (!r) { toast('There is no table in this document to export.', 'err'); return; } download(r.blob, r.name); toast(`${r.name} is downloading.`); } catch (e) { toast((e as Error).message || 'Could not create that file.', 'err'); } } }, h('b', x.label), h('small', x.hint)))), [{ label: 'Close', primary: true }]);
   }
@@ -219,7 +219,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
     try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); toast('Copied. Paste it into Google Docs or Word.'); } catch { body.focus(); document.execCommand('selectAll'); document.execCommand('copy'); toast('Copied.'); }
   }
   const driveChip = h('button.drivechip', { type: 'button', onclick: () => host.driveConnect() });
-  const paintDrive = () => { const i = driveInfo(); const m: Record<string, [string, string]> = { off: ['cloud', 'Save to Drive'], ready: ['cloud', 'Drive on'], syncing: ['cloud', 'Saving to Drive...'], expired: ['cloud', 'Reconnect Drive'], error: ['cloud', 'Drive problem'] }; driveChip.className = 'drivechip ' + i.status; driveChip.title = i.note || 'Backs this document up to a private MeeWord folder in your Google Drive. Only MeeWord can read it.'; driveChip.replaceChildren(icon(m[i.status]![0], 16), h('span', m[i.status]![1])); };
+  const paintDrive = () => { const i = driveInfo(); const m: Record<string, [string, string]> = { off: ['cloud', 'Save to Drive'], ready: ['cloud', 'Drive on'], syncing: ['cloud', 'Saving to Drive...'], expired: ['cloud', 'Reconnect Drive'], error: ['cloud', 'Drive problem'] }; driveChip.className = 'drivechip ' + i.status; driveChip.title = i.note || 'Backs this document up to a private MeeDoc folder in your Google Drive. Only MeeDoc can read it.'; driveChip.replaceChildren(icon(m[i.status]![0], 16), h('span', m[i.status]![1])); };
   const offDrive = onDrive(paintDrive); paintDrive();
   const findBtn = tb('find', 'Find and replace', () => toggleFind(), { key: 'Ctrl F' });
   const top = h('header.edtop', h('button.ib.homebtn', { type: 'button', title: 'All documents', 'aria-label': 'All documents', onclick: () => void commit().then(host.goHome) }, h('img', { src: '/logo.svg', alt: '', width: 28, height: 28 })), h('div.titlewrap', title, h('div.menus', fileMenu, status)), h('span.sp'), findBtn, driveChip, ...host.topRight);
@@ -436,7 +436,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const dropHint = h('div.drophint', 'Drop a file to open it as a new document');
   root.replaceChildren(top, h('div.ribbon', tabBar, panels), findBar, h('div.edbody', scroller, sideBox), bar, slash, imgBar, dropHint, pageStyle);
   root.classList.add('ed');
-  document.title = `${doc.title} - MeeWord`;
+  document.title = `${doc.title} - MeeDoc`;
   applyPage(); drawTabs(); updateStats(); renderSide();
   new ResizeObserver(() => { doZoom(); updateStats(); }).observe(scroller);
   document.execCommand('styleWithCSS', false, 'true'); document.execCommand('defaultParagraphSeparator', false, 'p');

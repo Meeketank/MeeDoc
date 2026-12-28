@@ -10,7 +10,7 @@ if (m) {
       const app = getApps()[0] ?? initializeApp({ apiKey: 'AIzaSyAYeRywXAaFFZSoK5vzqCne5L1n3x6U-E0', authDomain: 'meeket-in.firebaseapp.com', projectId: 'meeket-in', appId: '1:308875272962:web:a0114d8abcd6d6e684d81b' });
       const auth = A.getAuth(app);
       await A.signInWithCustomToken(auth, token);
-      localStorage.setItem('meeword.meeketAccount', '1');
+      localStorage.setItem('meedoc.meeketAccount', '1');
       location.replace(location.pathname + location.search);
     } catch { /* the person can still sign in by hand */ }
   })();

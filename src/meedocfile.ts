@@ -1,21 +1,21 @@
-// The .meeword file: one JSON file holding the text, formatting, pictures, page setup and comments.
+// The .meedoc file: one JSON file holding the text, formatting, pictures, page setup and comments.
 import { sanitizeHtml } from './io/sanitize';
 import { DEFAULT_PAGE, SIZES, type PageSetup } from './io/page';
 import type { Comment, DocRec } from './store';
 import { countWords, newDoc } from './store';
 
-export const MEEWORD_MIME = 'application/vnd.meebuilds.meeword+json';
-export type MeeWordFile = { format: 'meeword'; version: 1; title: string; created: number; updated: number; page: PageSetup; comments: Comment[]; html: string };
+export const MEEDOC_MIME = 'application/vnd.meebuilds.meedoc+json';
+export type MeeDocFile = { format: 'meedoc'; version: 1; title: string; created: number; updated: number; page: PageSetup; comments: Comment[]; html: string };
 
-export const toFile = (d: DocRec): string => JSON.stringify({ format: 'meeword', version: 1, title: d.title, created: d.created, updated: d.updated, page: d.page, comments: d.comments, html: d.html } satisfies MeeWordFile);
+export const toFile = (d: DocRec): string => JSON.stringify({ format: 'meedoc', version: 1, title: d.title, created: d.created, updated: d.updated, page: d.page, comments: d.comments, html: d.html } satisfies MeeDocFile);
 
 const num = (v: unknown, d: number, lo: number, hi: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
-/** Reads a .meeword file. Everything is checked and the text is cleaned, so an edited or hostile file cannot run code. */
+/** Reads a .meedoc file. Everything is checked and the text is cleaned, so an edited or hostile file cannot run code. */
 export function fromFile(text: string, base?: Partial<DocRec>): DocRec {
-  let j: Partial<MeeWordFile>;
-  try { j = JSON.parse(text); } catch { throw new Error('This is not a MeeWord file.'); }
-  if (!j || j.format !== 'meeword' || typeof j.html !== 'string') throw new Error('This is not a MeeWord file.');
+  let j: Partial<MeeDocFile>;
+  try { j = JSON.parse(text); } catch { throw new Error('This is not a MeeDoc file.'); }
+  if (!j || (j.format !== 'meedoc' && j.format !== 'meeword') || typeof j.html !== 'string') throw new Error('This is not a MeeDoc file.');
   const p = (j.page ?? {}) as Partial<PageSetup>, m = (p.margin ?? {}) as Partial<PageSetup['margin']>;
   const page: PageSetup = {
     ...DEFAULT_PAGE,

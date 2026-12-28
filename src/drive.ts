@@ -1,12 +1,12 @@
-// Google Drive backup in the app's own hidden folder (scope drive.appdata): only MeeWord can see or read these files,
-// they do not show up in the person's Drive, and MeeWord can touch nothing else in Drive.
+// Google Drive backup in the app's own hidden folder (scope drive.appdata): only MeeDoc can see or read these files,
+// they do not show up in the person's Drive, and MeeDoc can touch nothing else in Drive.
 import { firebaseAuth, getState } from './account/account';
-import { fromFile, toFile } from './meewordfile';
+import { fromFile, toFile } from './meedocfile';
 import { getDoc, listDocs, putDoc, newDoc, type DocRec } from './store';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
-const KEEP = 'meeword.drive', TOK = 'meeword.driveToken';
+const KEEP = 'meedoc.drive', TOK = 'meedoc.driveToken';
 export type DriveStatus = 'off' | 'ready' | 'syncing' | 'expired' | 'error';
 let status: DriveStatus = localStorage.getItem(KEEP) ? 'expired' : 'off', note = '';
 const subs = new Set<() => void>();
@@ -24,7 +24,7 @@ export async function connectDrive(): Promise<string | null> {
     const prov = new A.GoogleAuthProvider(); prov.addScope(SCOPE); prov.setCustomParameters({ prompt: 'select_account', ...(getState().user?.email ? { login_hint: getState().user!.email } : {}) });
     const r = auth.currentUser ? await A.reauthenticateWithPopup(auth.currentUser, prov).catch(async (e: { code?: string }) => { if (e?.code === 'auth/user-mismatch') throw e; return A.signInWithPopup(auth, prov); }) : await A.signInWithPopup(auth, prov);
     const t = A.GoogleAuthProvider.credentialFromResult(r)?.accessToken;
-    if (!t) return 'Google did not allow access to the MeeWord folder in Drive. Try again and tick the Drive permission.';
+    if (!t) return 'Google did not allow access to the MeeDoc folder in Drive. Try again and tick the Drive permission.';
     token = { t, exp: Date.now() + 55 * 60_000 }; sessionStorage.setItem(TOK, JSON.stringify(token)); localStorage.setItem(KEEP, '1');
     set('ready'); return null;
   } catch (e) {
@@ -53,7 +53,7 @@ const multipart = (meta: object, body: string, b: string) => `--${b}\r\nContent-
 export async function pushDoc(d: DocRec): Promise<DocRec> {
   set('syncing');
   try {
-    const meta: Record<string, unknown> = { name: `${d.title.replace(/[\\/]/g, '-').slice(0, 100)}.meeword`, mimeType: 'application/json', appProperties: { docId: d.id } };
+    const meta: Record<string, unknown> = { name: `${d.title.replace(/[\\/]/g, '-').slice(0, 100)}.meedoc`, mimeType: 'application/json', appProperties: { docId: d.id } };
     if (!d.driveId) meta.parents = ['appDataFolder'];
     const b = 'mw' + Math.random().toString(36).slice(2), body = multipart(meta, toFile(d), b);
     const r = await call(d.driveId ? `/files/${d.driveId}?uploadType=multipart&fields=id,modifiedTime` : '/files?uploadType=multipart&fields=id,modifiedTime', { method: d.driveId ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body }, true);

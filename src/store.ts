@@ -6,7 +6,7 @@ export type Version = { id: string; docId: string; at: number; label: string; ht
 
 let dbp: Promise<IDBDatabase> | null = null;
 const db = () => dbp ??= new Promise((res, rej) => {
-  const r = indexedDB.open('meeword', 1);
+  const r = indexedDB.open('meedoc', 1);
   r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('docs', { keyPath: 'id' }); const v = d.createObjectStore('versions', { keyPath: 'id' }); v.createIndex('doc', 'docId'); };
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 });

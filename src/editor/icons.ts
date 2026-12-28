@@ -1,4 +1,4 @@
-// Line icons on a 24px grid (stroke currentColor). Drawn for MeeWord.
+// Line icons on a 24px grid (stroke currentColor). Drawn for MeeDoc.
 export const I: Record<string, string> = {
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
   redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',

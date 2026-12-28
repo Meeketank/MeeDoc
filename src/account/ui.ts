@@ -54,7 +54,7 @@ export function openAccount() {
     msg,
     h('div.dlgfoot', h('button.btn.ghost', { onclick: async () => { await signOut(); close(); toast('Signed out.'); } }, 'Sign out'), save),
     h('details.adanger', h('summary', 'Delete my MeeBuilds account'),
-      h('p.muted', 'This deletes your account and profile in every MeeBuilds Application, not only MeeWord. Your documents are saved on your device and in your own Drive, not on our servers, so there is nothing else to remove. This cannot be undone.'),
+      h('p.muted', 'This deletes your account and profile in every MeeBuilds Application, not only MeeDoc. Your documents are saved on your device and in your own Drive, not on our servers, so there is nothing else to remove. This cannot be undone.'),
       (() => { const b = h('button.btn.danger', { onclick: async () => { if (!confirm(`Delete the MeeBuilds account ${u.email} everywhere? This cannot be undone.`)) return; b.disabled = true; const err = await deleteAccount(); b.disabled = false; if (err) toast(err, 'err'); else { close(); toast('Your MeeBuilds account was deleted.'); } } }, 'Delete account'); return b; })()),
     h('p.muted.small', 'See the ', h('a', { href: '/privacy' }, 'Privacy Policy'), ' and ', h('a', { href: '/terms' }, 'Terms'), '.')), head);
 }
@@ -76,7 +76,7 @@ export function openSignIn() {
     if (e) err.textContent = e; else { close(); const st = getState(); if (st.banned) toast(BANNED_MESSAGE, 'err'); else if (st.needsProfile) openAccount(); else toast('Signed in.'); }
   } }, svgIcon('<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/>', 18), 'Continue with Google');
   const close = dialog('Sign in to MeeBuilds', h('div',
-    h('p', 'One account for MeeWord, MeeBI, MeeForms, MeeSite and the other MeeBuilds Applications. Signing in is optional: everything works without it.'),
+    h('p', 'One account for MeeDoc, MeeBI, MeeForms, MeeSite and the other MeeBuilds Applications. Signing in is optional: everything works without it.'),
     h('p.muted', 'Your documents are never uploaded to our servers or linked to your account. The account keeps only your name, email, picture and any details you add.'),
     btn, err,
     h('p.muted.small', 'By continuing you agree to the ', h('a', { href: '/terms' }, 'Terms'), ' and the ', h('a', { href: '/privacy' }, 'Privacy Policy'), '.')));

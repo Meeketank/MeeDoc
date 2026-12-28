@@ -34,7 +34,7 @@ export async function renderHome(root: HTMLElement, host: HomeHost) {
       h('button.mi', { type: 'button', onclick: () => { dlg(); if (confirm(`Delete "${d.title}"? This cannot be undone.${d.driveId ? ' The copy in your Drive folder is removed too.' : ''}`)) void host.remove(d.id).then(async () => { docs.splice(0, docs.length, ...(await listDocs())); drawDocs(); toast('Deleted.'); }); } }, icon('trash', 16), h('span.milabel', 'Delete'))));
     void anchor;
   }
-  const drop = h('div.dropzone', icon('upload', 22), h('div', h('b', 'Open a file'), h('small', 'Drop Word, Google Docs (.docx), OpenDocument, RTF, Markdown, HTML, text, CSV, EPUB or .meeword here, or click to choose.')));
+  const drop = h('div.dropzone', icon('upload', 22), h('div', h('b', 'Open a file'), h('small', 'Drop Word, Google Docs (.docx), OpenDocument, RTF, Markdown, HTML, text, CSV, EPUB or .meedoc here, or click to choose.')));
   drop.tabIndex = 0; drop.setAttribute('role', 'button'); drop.onclick = () => file.click(); drop.onkeydown = (e) => { if (e.key === 'Enter') file.click(); };
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); }; drop.ondragleave = () => drop.classList.remove('over'); drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer?.files.length) host.importFiles(Array.from(e.dataTransfer.files)); };
   const hero = h('section.hero.mhero', h('div.wrap', h('h1', 'Write anything. Open anything.'), h('p', 'A free document editor that opens Word and Google Docs files, saves them back, and keeps a private copy in your own Drive. No watermark. No sign-in needed.'),
