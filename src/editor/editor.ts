@@ -1,10 +1,11 @@
 import { h, toast } from '../ui/dom';
-import { icon, tb, refreshActive, menu, SEP, type Item, popover, closePop, colorPanel, modal, ask, debounce } from './ui';
+import { at, ctxMenu, icon, tb, refreshActive, menu, SEP, type Item, popover, closePop, colorPanel, modal, ask, debounce } from './ui';
 import { rb, arrow, split, row, rows, col, bar, group, fit, openGroup, closeGroups, watchGroups } from './ribbon';
 import { layoutPages, GAP } from './pages';
 import { COVERS, coverHtml, diagramDialog, ART_TEXT } from './extras';
 import * as O from './ops';
 import * as D from './dialogs';
+import { learnWord, loadWords, misspelt, spellReady, suggest } from './spell';
 import * as M from './media';
 import { readList, fillFields, mergeAll, compareHtml, checkText, readingEase, type Issue } from './tools';
 import { importFile, IMPORT_ACCEPT } from '../importers';
@@ -98,7 +99,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const save = debounce(() => { void commit(); }, 700);
   const snap = debounce(() => { void addVersion(doc); }, 120_000);
   const stats = debounce(() => updateStats(), 250);
-  function onInput(typing = false) { record(typing); schedulePaginate(); body.querySelectorAll('p > ul, p > ol, p > table, p > blockquote, p > h1, p > h2, p > h3, p > pre').forEach((n) => { const p = n.parentElement!; if (p.tagName === 'P' && p.parentElement) p.replaceWith(...Array.from(p.childNodes)); }); dirtyHtml = true; status.textContent = 'Saving...'; status.classList.add('wait'); save(); snap(); stats(); renderSide(); }
+  function onInput(typing = false) { record(typing); schedulePaginate(); body.querySelectorAll('p > ul, p > ol, p > table, p > blockquote, p > h1, p > h2, p > h3, p > pre').forEach((n) => { const p = n.parentElement!; if (p.tagName === 'P' && p.parentElement) p.replaceWith(...Array.from(p.childNodes)); }); dirtyHtml = true; spellSoon(); status.textContent = 'Saving...'; status.classList.add('wait'); save(); snap(); stats(); renderSide(); }
 
   // ---------- undo ----------
   // The browser only undoes typing. Table, margin, theme and picture changes are ours, so every change is kept as a snapshot instead.
@@ -349,7 +350,8 @@ export function mountEditor(root: HTMLElement, host: Host) {
 
   // -- review
   const suggestBtn = arrow(rb('suggest', 'Track changes', () => menu(suggestBtn, [{ label: 'Edit directly', on: !doc.suggest, run: () => setMode('edit') }, { label: 'Suggest changes', on: !!doc.suggest, run: () => setMode('suggest') }]), { text: 'Track changes', big: true, active: () => !!doc.suggest }));
-  const spellBtn = rb('spell', 'Spell check as you type', () => { body.spellcheck = !body.spellcheck; body.blur(); body.focus(); refreshActive(panels); toast(body.spellcheck ? 'Spell check on.' : 'Spell check off.'); }, { text: 'Spelling', big: true, active: () => body.spellcheck });
+  let spellOn = localStorage.getItem('meedoc.spell') !== '0';
+  const spellBtn = rb('spell', 'Spell check as you type', () => { spellOn = !spellOn; localStorage.setItem('meedoc.spell', spellOn ? '1' : '0'); respell(); body.blur(); body.focus(); refreshActive(panels); toast(spellOn ? 'Spell check on.' : 'Spell check off.'); }, { text: 'Spelling', big: true, active: () => spellOn });
   const hop = (css: string, d: number, none: string) => { const all = Array.from(body.querySelectorAll<HTMLElement>(css)); if (!all.length) { toast(none); return; } const at = saved ? all.findIndex((n) => n.contains(saved!.startContainer)) : -1; const n = all[at < 0 ? (d > 0 ? 0 : all.length - 1) : (at + d + all.length) % all.length]!; const r = document.createRange(); r.selectNodeContents(n); body.focus({ preventScroll: true }); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); n.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   const here = (css: string) => { const n = (O.selRange(ed) ?? saved)?.startContainer; return ((n?.nodeType === 1 ? n as HTMLElement : n?.parentElement)?.closest(css) ?? null) as HTMLElement | null; };
   const delComment = () => { const c = here('.cm'); if (!c) { toast('Click inside the commented words first.', 'err'); return; } O.removeComment(ed, c.dataset.id!); };
@@ -468,13 +470,13 @@ export function mountEditor(root: HTMLElement, host: Host) {
       const hs = Array.from(body.querySelectorAll<HTMLElement>('h1,h2,h3,h4,[data-t="title"]'));
       content.append(...(hs.length ? hs.map((x) => h('button.olitem.l' + (x.dataset.t ? '1' : x.tagName[1]), { type: 'button', onclick: () => x.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, x.textContent?.trim() || '(empty heading)')) : [h('p.hint', 'Headings you add show here. Click one to jump to it.')]));
     } else if (side === 'check') {
-      const en = /^en/.test(doc.page.lang), all = Array.from(body.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,td,th,blockquote')).filter((b) => !b.querySelector('p,li,td,h1,h2,h3') && !b.closest('.toc,.eq,pre'));
-      const found = all.flatMap((b) => checkText(b.textContent ?? '', en).map((i) => ({ b, i }))).slice(0, 200), ease = en ? readingEase(body.innerText) : null;
-      const range = (b: HTMLElement, i: Issue) => { const w = document.createTreeWalker(b, 4), r = document.createRange(); let n = 0, on = false; while (w.nextNode()) { const t = w.currentNode as Text; if (!on && i.at < n + t.length) { r.setStart(t, i.at - n); on = true; } if (on && i.end <= n + t.length) { r.setEnd(t, i.end - n); return r; } n += t.length; } return null; };
+      const en = english(), seen = new Map<string, string[]>(); let left = 40; // looking up corrections takes a moment, so only the first 40 different words get one here
+      const words = (t: string, have: Issue[]) => !en ? [] : badWords(t).filter((w) => !have.some((i) => i.kind === 'Spelling' && i.at === w.at)).map((w) => { const x = t.slice(w.at, w.end); let s = seen.get(x); if (!s) seen.set(x, (s = left-- > 0 ? suggest(x, 1) : [])); return { ...w, tip: s[0] ? `Did you mean "${s[0]}"?` : `"${x}" is not in the dictionary.`, fix: s[0] }; });
+      const found = textBlocks().flatMap((b) => { const t = b.textContent ?? '', c = checkText(t, en); return [...c, ...words(t, c)].sort((x, y) => x.at - y.at).map((i) => ({ b, i })); }).slice(0, 200), ease = en ? readingEase(body.innerText) : null, range = blockRange;
       const pick = (b: HTMLElement, i: Issue) => { const r = range(b, i); if (!r || !b.isConnected) { renderSide(); return false; } body.focus({ preventScroll: true }); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); b.scrollIntoView({ block: 'center', behavior: 'smooth' }); return true; };
       const sample = (b: HTMLElement, i: Issue) => { const t = b.textContent!, a = Math.max(0, i.at - 24), z = Math.min(t.length, Math.min(i.end, i.at + 60) + 24); return h('div.cmq', (a ? '...' : '') + t.slice(a, i.at), h('mark', t.slice(i.at, Math.min(i.end, i.at + 60)).replace(/ /g, '\u00a0')), t.slice(Math.min(i.end, i.at + 60), z) + (z < t.length ? '...' : '')); };
       content.append(h('button.btn.sm', { type: 'button', onclick: () => renderSide() }, 'Check again'), h('p.hint', `${found.length ? `${found.length} thing${found.length === 1 ? '' : 's'} to look at.` : 'Nothing to fix.'}${ease === null ? '' : ` Reading ease ${ease} of 100, ${ease >= 60 ? 'easy to read' : ease >= 40 ? 'fairly hard' : 'hard to read'}.`} Your text is checked on this device.`),
-        ...found.map(({ b, i }) => h('div.cmcard', h('div.cmm', i.kind), sample(b, i), h('div.cmt', i.tip), h('div.cmact', i.fix === undefined ? null : h('button.lnk', { type: 'button', onclick: () => { if (pick(b, i)) { document.execCommand(i.fix ? 'insertText' : 'delete', false, i.fix); onInput(); renderSide(); } } }, 'Fix'), h('button.lnk', { type: 'button', onclick: () => pick(b, i) }, 'Show')))));
+        ...found.map(({ b, i }) => h('div.cmcard', h('div.cmm', i.kind), sample(b, i), h('div.cmt', i.tip), h('div.cmact', i.fix === undefined ? null : h('button.lnk', { type: 'button', onclick: () => { if (pick(b, i)) { document.execCommand(i.fix ? 'insertText' : 'delete', false, i.fix); onInput(); renderSide(); } } }, 'Fix'), h('button.lnk', { type: 'button', onclick: () => pick(b, i) }, 'Show'), i.kind === 'Spelling' ? h('button.lnk', { type: 'button', onclick: () => { learnWord(b.textContent!.slice(i.at, i.end), true); respell(); renderSide(); } }, 'Add to dictionary') : null))));
     } else if (side === 'comments') {
       const list = ed.comments.filter((c) => body.querySelector(`.cm[data-id="${c.id}"]`));
       content.append(h('button.btn.sm', { type: 'button', onclick: () => addCommentFlow() }, 'New comment on selection'), ...(list.length ? list.map((c) => h('div.cmcard' + (c.resolved ? '.done' : ''), { id: 'cm-' + c.id, onclick: () => body.querySelector(`.cm[data-id="${c.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) },
@@ -633,12 +635,100 @@ export function mountEditor(root: HTMLElement, host: Host) {
   paper.addEventListener('dblclick', (e) => { if (body.contains(e.target as Node) || !body.isContentEditable || paper.classList.contains('web')) return; const y = ((e.clientY - paper.getBoundingClientRect().top) / zoomNow()) % (pageH() + GAP); if (y < doc.page.margin.t * PX || y > pageH() - doc.page.margin.b * PX) hfGo(); });
   const fontName = (f: string) => FONTS.includes(f) ? f : (Object.entries(FONT_ALIAS).filter(([, v]) => v === f).map(([k]) => FONTS.find((x) => x.toLowerCase() === k)).find((x) => x === doc.page.font) ?? f);
 
+  // ---------- spelling ----------
+  // English documents are checked against MeeDoc's own word list, so the red lines and the right-click corrections always agree. Other languages keep the browser's check.
+  type Marks = { highlights?: Map<string, unknown> }; const HLC = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight, marksIn = (CSS as unknown as Marks).highlights;
+  const english = () => /^en/.test(doc.page.lang || 'en'), ownSpell = () => spellOn && english() && spellReady() && !!HLC && !!marksIn;
+  const textBlocks = () => Array.from(body.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,td,th,blockquote')).filter((b) => !b.querySelector('p,li,td,h1,h2,h3') && !b.closest('.toc,.eq,pre'));
+  const blockRange = (b: HTMLElement, i: { at: number; end: number }) => { const w = document.createTreeWalker(b, 4), r = document.createRange(); let n = 0, on = false; while (w.nextNode()) { const t = w.currentNode as Text; if (!on && i.at < n + t.length) { r.setStart(t, i.at - n); on = true; } if (on && i.end <= n + t.length) { r.setEnd(t, i.end - n); return r; } n += t.length; } return null; };
+  const badWords = (t: string): Issue[] => { const out: Issue[] = []; for (const m of t.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'\u2019]*(?:[@./_-][\p{L}\p{N}'\u2019]+)*/gu)) { if (/[@/_]|\.\p{L}/u.test(m[0])) continue; for (const p of m[0].matchAll(/[^-.]+/g)) { const w = p[0].replace(/['\u2019]+$/, ''); if (misspelt(w)) out.push({ at: m.index + p.index, end: m.index + p.index + w.length, kind: 'Spelling', tip: '' }); } } return out; };
+  const respell = () => {
+    body.spellcheck = spellOn && !ownSpell(); marksIn?.delete('spell'); if (!ownSpell()) return;
+    const s = getSelection(), n = s?.isCollapsed && document.activeElement === body ? s.anchorNode : null, o = s?.anchorOffset ?? 0, rs: Range[] = [];
+    for (const b of textBlocks()) for (const i of badWords(b.textContent ?? '')) { const r = blockRange(b, i); if (r && !(n && r.isPointInRange(n, o) && !r.startContainer.parentElement?.closest('a'))) rs.push(r); } // the word being typed is left alone
+    if (rs.length) marksIn!.set('spell', new HLC!(...rs));
+  };
+  const spellSoon = debounce(respell, 450); void loadWords().then(() => spellSoon());
+
+  // ---------- right click ----------
+  const replaceRange = (r: Range, v: string) => { body.focus({ preventScroll: true }); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); document.execCommand(v ? 'insertText' : 'delete', false, v); ed.changed(); };
+  const spotAt = (x: number, y: number): { node: Node; at: number } | null => { const D2 = document as unknown as { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null; caretRangeFromPoint?(x: number, y: number): Range | null }; const p = D2.caretPositionFromPoint?.(x, y); if (p) return { node: p.offsetNode, at: p.offset }; const r = D2.caretRangeFromPoint?.(x, y); return r ? { node: r.startContainer, at: r.startOffset } : null; };
+  /** Corrections for the word or phrase under the pointer. */
+  const fixesAt = (e: MouseEvent): Item[] => {
+    const spot = spotAt(e.clientX, e.clientY); if (!spot || spot.node.nodeType !== 3) return []; const b = spot.node.parentElement?.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,td,th,blockquote'); if (!b || !body.contains(b) || b.closest('.toc,.eq,pre')) return [];
+    const pre = document.createRange(); pre.selectNodeContents(b); pre.setEnd(spot.node, spot.at); const pos = pre.toString().length, t = b.textContent ?? '', on = (i: Issue) => i.at <= pos && pos <= i.end;
+    const bad = english() && spellOn ? badWords(t).find(on) : undefined, near = checkText(t, english()).filter((i) => i.fix !== undefined && on(i) && !(bad && i.kind === 'Spelling'));
+    const put = (i: Issue, v: string) => () => { const r = blockRange(b, i); if (r) replaceRange(r, v); }, out: Item[] = [];
+    if (bad) { const w = t.slice(bad.at, bad.end), s = suggest(w); out.push(...(s.length ? s.map((x) => ({ label: x, icon: 'spell', style: 'font-weight:600', run: put(bad, x) })) : [{ label: 'No suggestions' }]), { label: 'Ignore this word', icon: 'eye', run: () => { learnWord(w, false); respell(); } }, { label: 'Add to my dictionary', icon: 'plus', run: () => { learnWord(w, true); respell(); toast(`"${w}" is in your dictionary.`); } }, SEP); }
+    for (const i of near) out.push({ label: i.fix!.trim() ? `Change to "${i.fix}"` : 'Remove the extra space', icon: 'proof', hint: i.kind, run: put(i, i.fix!) }); if (near.length) out.push(SEP);
+    return out;
+  };
+  const colourAt = (p: [number, number], label: string, use: (c: string | null) => void) => () => { popover(h('i'), colorPanel((c) => { closePop(); use(c); }, label), { at: p }); };
+  const strip = (p: [number, number]) => { const s = h('div.ctxstrip', { onclick: () => setTimeout(() => refreshActive(s)) }, tb('bold', 'Bold', X('bold'), { active: act('bold') }), tb('italic', 'Italic', X('italic'), { active: act('italic') }), tb('underline', 'Underline', X('underline'), { active: act('underline') }), tb('highlight', 'Highlight', colourAt(p, 'Highlight', (c) => O.exec(ed, 'hiliteColor', c ?? 'transparent'))), tb('color', 'Text colour', colourAt(p, 'Text colour', (c) => O.exec(ed, 'foreColor', c ?? '#000000'))), h('i.rsep'), tb('grow', 'Larger text', step(1)), tb('shrink', 'Smaller text', step(-1)), h('i.rsep'), tb('ul', 'Bullets', X('insertUnorderedList'), { active: inUl }), tb('ol', 'Numbering', X('insertOrderedList'), { active: inOl })); refreshActive(s); return s; };
+  const zoomItems = (): Item[] => [{ label: 'Zoom in', icon: 'plus', run: () => zoomBy(.1) }, { label: 'Zoom out', icon: 'zoom', run: () => zoomBy(-.1) }, { label: 'Actual size', icon: 'zoom100', run: zoomTo(1) }, { label: 'Fit page width', icon: 'pagewidth', on: zoomMode === 'fit', run: zoomTo('fit') }];
+  const selectAll: Item = { label: 'Select all', icon: 'select', hint: 'Ctrl A', run: () => { ed.focus(); document.execCommand('selectAll'); } };
+  const copyLink = (u: string) => () => { navigator.clipboard.writeText(u).then(() => toast('Link copied.'), () => toast('Your browser blocked copying.', 'err')); };
+  const picItems = (i: HTMLImageElement): Item[] => {
+    const grab = (cmd: 'cut' | 'copy') => () => { const r = document.createRange(); r.selectNode(i); body.focus({ preventScroll: true }); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); i.classList.remove('selimg'); document.execCommand(cmd); if (cmd === 'cut') { imgSelect(null); ed.changed(); } else imgSelect(i); }; const put = (how: Parameters<typeof O.imgAlign>[1]) => pic((x) => O.imgAlign(x, how)), wide = (k: number) => pic((x) => { x.removeAttribute('height'); x.style.height = ''; x.setAttribute('width', String(Math.round(body.clientWidth * k))); });
+    return [{ label: 'Cut', icon: 'cut', run: grab('cut') }, { label: 'Copy', icon: 'copy', run: grab('copy') }, { label: 'Save picture', icon: 'download', run: () => { fetch(i.src).then((r) => r.blob()).then((b) => download(b, `${(i.alt || 'picture').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 60) || 'picture'}.${(/\/(\w+)/.exec(b.type)?.[1] ?? 'png').replace('jpeg', 'jpg')}`), () => toast('That picture could not be saved.', 'err')); } }, SEP,
+      { label: 'Change picture...', icon: 'swap', run: () => swapPic.click() }, { label: 'Alt text...', icon: 'alt', run: altGo }, SEP, { label: 'In line with the text', icon: 'imgInline', run: put('inline') }, { label: 'Wrap text, picture on the left', icon: 'wrapL', run: put('wrapL') }, { label: 'Wrap text, picture on the right', icon: 'wrapR', run: put('wrapR') }, { label: 'Centre', icon: 'imgCenter', run: put('center') }, SEP,
+      { label: 'Half the page width', icon: 'pagewidth', run: wide(.5) }, { label: 'Full page width', icon: 'pagewidth', run: wide(1) }, SEP, { label: 'Delete picture', icon: 'trash', hint: 'Del', run: () => delPic() }];
+  };
+  const textItems = (e: MouseEvent, t: HTMLElement): Item[] => {
+    const on = body.isContentEditable, r = O.selRange(ed), some = !!r && !r.collapsed, a = t.closest<HTMLAnchorElement>('a[href]'), cm = t.closest<HTMLElement>('.cm'), ch = t.closest<HTMLElement>('ins[data-by],del[data-by]'), eq = t.closest<HTMLElement>('.eq'), toc = t.closest<HTMLElement>('.toc'), cell = t.closest('td,th'), p = at(e), out: Item[] = on ? fixesAt(e) : [];
+    if (on && some) out.push({ label: 'Cut', icon: 'cut', hint: 'Ctrl X', run: cutCopy('cut') }); if (some) out.push({ label: 'Copy', icon: 'copy', hint: 'Ctrl C', run: cutCopy('copy') });
+    if (on) out.push({ label: 'Paste', icon: 'paste', hint: 'Ctrl V', run: () => void pasteText(false) }, { label: 'Paste text only', icon: 'files', hint: 'Ctrl Shift V', run: () => void pasteText(true) }); out.push(SEP);
+    if (a && !toc) { const u = a.getAttribute('href') ?? ''; out.push({ label: 'Open link', icon: 'open', hint: 'Ctrl click', run: () => { if (u[0] === '#') body.querySelector(`[id="${u.slice(1).replace(/\W/g, '')}"]`)?.scrollIntoView({ behavior: 'smooth' }); else window.open(u, '_blank', 'noopener'); } }, ...(u[0] === '#' ? [] : [{ label: 'Copy link', icon: 'link', run: copyLink(u) }]), ...(on ? [{ label: 'Edit link...', icon: 'suggest', run: () => ask('Edit link', 'Address', u, (v) => { const x = /^[a-z]+:|^#/i.test(v) ? v : `https://${v}`; if (!/^(https?:|mailto:|tel:|#)/i.test(x)) { toast('Use a web address, an email or a phone link.', 'err'); return; } a.setAttribute('href', x); ed.changed(); }) }, { label: 'Remove link', icon: 'x', run: () => { a.replaceWith(...Array.from(a.childNodes)); ed.changed(); } }] : []), SEP); }
+    if (ch && on) out.push({ label: 'Accept this change', icon: 'accept', run: () => { O.resolveChanges(ed, true, ch); renderSide(); } }, { label: 'Reject this change', icon: 'reject', run: () => { O.resolveChanges(ed, false, ch); renderSide(); } }, SEP);
+    if (cm) out.push({ label: 'Show comment', icon: 'comment', run: () => { side = 'none'; setSide('comments'); } }, ...(on ? [{ label: 'Delete comment', icon: 'commentX', run: () => { O.removeComment(ed, cm.dataset.id!); renderSide(); } }] : []), SEP);
+    if (eq && on) out.push({ label: 'Edit equation...', icon: 'equation', run: () => eq.click() }, { label: 'Delete equation', icon: 'trash', run: () => { eq.remove(); ed.changed(); } }, SEP);
+    if (toc && on) out.push({ label: 'Update contents', icon: 'refresh', run: () => { O.updateToc(ed); toast('Table of contents updated.'); } }, { label: 'Delete contents', icon: 'trash', run: () => { toc.remove(); ed.changed(); } }, SEP);
+    if (cell && on) out.push({ label: 'Insert row above', icon: 'rowAbove', run: TO('rowAbove') }, { label: 'Insert row below', icon: 'rowBelow', run: TO('rowBelow') }, { label: 'Insert column left', icon: 'colLeft', run: TO('colLeft') }, { label: 'Insert column right', icon: 'colRight', run: TO('colRight') }, SEP, { label: 'Merge with the right cell', icon: 'mergeR', run: TO('mergeRight') }, { label: 'Merge with the cell below', icon: 'mergeD', run: TO('mergeDown') }, ...((cell as HTMLTableCellElement).colSpan > 1 || (cell as HTMLTableCellElement).rowSpan > 1 ? [{ label: 'Split cell', icon: 'split', run: TO('split') }] : []), { label: 'Cell shading...', icon: 'shading', run: colourAt(p, 'Cell shading', (c) => O.cellColor(ed, c)) }, SEP, { label: 'Delete row', icon: 'trash', run: TO('delRow') }, { label: 'Delete column', icon: 'trash', run: TO('delCol') }, { label: 'Delete table', icon: 'delTable', run: TO('delTable') }, SEP);
+    if (on && !cell) out.push({ label: 'Font...', icon: 'fonts', run: () => openFont() }, { label: 'Paragraph...', icon: 'spacing', run: () => openPara() }, SEP);
+    if (on && !a && some) out.push({ label: 'Link...', icon: 'link', hint: 'Ctrl K', run: linkGo }); if (on && some) out.push({ label: 'New comment', icon: 'commentNew', run: () => addCommentFlow() });
+    if (some) out.push({ label: 'Read aloud', icon: 'speaker', run: () => O.speakSelection(ed, speech()) }); if (!on) out.push({ label: 'Turn editing on', icon: 'suggest', run: () => setMode('edit') });
+    out.push(selectAll); return out;
+  };
+  root.addEventListener('contextmenu', (e) => {
+    const t = e.target as HTMLElement; if (t.closest('input,textarea')) return; // text boxes get the common menu
+    if ((e as PointerEvent).pointerType === 'touch' && body.contains(t) && t.tagName !== 'IMG') return; // a long press selects text on a phone
+    e.preventDefault(); const p = at(e), on = body.isContentEditable;
+    if (body.contains(t)) { const img = t.tagName === 'IMG' && on ? (t as HTMLImageElement) : null; if (img !== curImg) imgSelect(img); if (img) { ctxMenu(p, picItems(img)); return; } onSel(); ctxMenu([p[0], p[1] + 12], textItems(e, t), on && !t.closest('.eq,.toc') ? strip(p) : undefined); return; }
+    if (paper.contains(t)) { ctxMenu(p, [...(on ? [{ label: 'Header and footer...', icon: 'header', run: hfGo }, { label: 'Margins and paper...', icon: 'margins', run: pageGo }, { label: 'Page colour...', icon: 'pagecolor', run: colourAt(p, 'Page colour', (c) => setPage((x) => { x.color = c ?? '#ffffff'; })) }, { label: doc.page.border ? 'Remove page border' : 'Add page border', icon: 'pageborder', run: () => setPage((x) => { x.border = !x.border; }) }, SEP, { label: 'Paste', icon: 'paste', hint: 'Ctrl V', run: () => void pasteText(false) }] : []), selectAll, SEP, ...zoomItems()]); return; }
+    if (scroller.contains(t)) { ctxMenu(p, [...zoomItems(), SEP, { label: ruler.hidden ? 'Show ruler' : 'Hide ruler', icon: 'ruler', run: () => { ruler.hidden = !ruler.hidden; localStorage.setItem('meedoc.ruler', ruler.hidden ? '0' : '1'); refreshActive(panels); } }, { label: 'Print', icon: 'print', hint: 'Ctrl P', run: () => window.print() }]); return; }
+    if (t.closest('.ribbon')) { const f = root.classList.contains('tabsonly'); ctxMenu(p, [{ label: f ? 'Show the ribbon' : 'Hide the ribbon', icon: 'chevron', run: () => foldRibbon(!f) }, { label: 'Search commands...', icon: 'find', hint: 'Ctrl Shift P', run: () => palette() }, { label: 'Keyboard shortcuts', icon: 'keyboard', hint: 'Ctrl /', run: () => D.shortcutsDialog() }]); return; }
+    if (t.closest('.status')) { ctxMenu(p, zoomItems()); return; }
+    closePop();
+  });
+
+  // ---------- pinch and Ctrl + wheel ----------
+  // Zooms the document around the pointer; the page around it never moves.
+  let zGoal = 0, zAt: [number, number] = [0, 0], zRaf = 0;
+  const zoomAt = (z: number, x: number, y: number) => {
+    zGoal = Math.max(.3, Math.min(3, z)); zAt = [x, y]; if (zRaf) return;
+    zRaf = requestAnimationFrame(() => {
+      zRaf = 0; const was = zoomNow(), a = paper.getBoundingClientRect(), fx = (zAt[0] - a.left) / was, fy = (zAt[1] - a.top) / was; zoomMode = zGoal; doZoom(); const now = zoomNow(), b = paper.getBoundingClientRect();
+      scroller.scrollLeft += b.left + fx * now - zAt[0]; scroller.scrollTop += b.top + fy * now - zAt[1]; placeImgBar();
+    });
+  };
+  const from = () => (zRaf ? zGoal : zoomNow());
+  const onWheel = (e: WheelEvent) => { if (!e.ctrlKey) return; e.preventDefault(); if (!scroller.contains(e.target as Node)) return; closePop(); const d = Math.max(-12, Math.min(12, e.deltaY * (e.deltaMode ? 16 : 1))); zoomAt(from() * Math.exp(-d / 100), e.clientX, e.clientY); };
+  document.addEventListener('wheel', onWheel, { passive: false });
+  const inDoc = (e: Event) => scroller.contains(e.target as Node); let gz = 1;
+  const gesture = (e: Event) => { e.preventDefault(); if (!inDoc(e)) return; const g = e as Event & { scale: number; clientX: number; clientY: number }; if (e.type === 'gesturestart') gz = zoomNow(); else zoomAt(gz * g.scale, g.clientX, g.clientY); };
+  const apple = 'ongesturestart' in window; if (apple) for (const k of ['gesturestart', 'gesturechange']) document.addEventListener(k, gesture, { passive: false }); // Safari
+  let td = 0; const gap = (e: TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY);
+  if (!apple) {
+    scroller.addEventListener('touchstart', (e) => { td = e.touches.length === 2 ? gap(e) : 0; gz = zoomNow(); }, { passive: true });
+    scroller.addEventListener('touchmove', (e) => { if (!td || e.touches.length !== 2) return; e.preventDefault(); zoomAt(gz * gap(e) / td, (e.touches[0]!.clientX + e.touches[1]!.clientX) / 2, (e.touches[0]!.clientY + e.touches[1]!.clientY) / 2); }, { passive: false });
+  }
+
   const onSel = () => {
     const s = getSelection(); if (!s?.rangeCount) return; const r = s.getRangeAt(0); if (!body.contains(r.commonAncestorContainer) || (document.activeElement !== body && !body.contains(document.activeElement))) return;
     saved = r.cloneRange(); 
     fontBtn.firstElementChild!.textContent = fontName(O.currentFont(ed)) || doc.page.font; if (document.activeElement !== sizeIn) sizeIn.value = String(O.currentSizePt(ed) ?? doc.page.fontSize);
     const t = !!O.curCell(ed); if (t !== inTable) { inTable = t; drawTabs(); }
-    refreshActive(panels); markStyle(); const b0 = O.selBlocks(ed)[0]; spins.forEach((x) => x.sync(b0)); stats();
+    refreshActive(panels); markStyle(); spellSoon(); const b0 = O.selBlocks(ed)[0]; spins.forEach((x) => x.sync(b0)); stats();
     const rc = r.getBoundingClientRect(); if (rc.height || rc.width) curPage = Math.max(1, Math.floor((rc.top - paper.getBoundingClientRect().top) / zoomNow() / (pageH() + GAP)) + 1);
     if (root.classList.contains('typewriter') && s.isCollapsed) { const rr = r.getBoundingClientRect(); const sr = scroller.getBoundingClientRect(); if (rr.height) scroller.scrollTop += rr.top - (sr.top + sr.height / 2); }
   };
@@ -670,7 +760,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
       tb('alt', 'Description for screen readers', altGo), tb('trash', 'Delete picture', delPic));
     imgBar.hidden = false; placeImgBar(); drawTabs();
   }
-  const delPic = () => { const i = curImg; if (!i) return; i.remove(); imgSelect(null); onInput(); };
+  const delPic = () => { const i = curImg; if (!i) return; const p = i.parentElement; i.remove(); if (p && p !== body && !p.childNodes.length) p.append(h('br')); imgSelect(null); onInput(); };
   function placeImgBar() { if (!curImg || imgBar.hidden) return; const r = curImg.getBoundingClientRect(), b = root.getBoundingClientRect(), t = scroller.getBoundingClientRect().top - b.top; imgBar.style.left = Math.max(8, Math.min(r.left - b.left, b.width - imgBar.offsetWidth - 8)) + 'px'; imgBar.style.top = Math.max(t + 6, r.top - b.top - 46) + 'px'; }
   body.addEventListener('keydown', (e) => { if (curImg && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); delPic(); } else if (curImg && e.key.length > 1 && e.key !== 'Shift') imgSelect(null); });
   const onResize = () => { doZoom(); fit(panels.firstElementChild as HTMLElement); placeImgBar(); };
@@ -698,6 +788,6 @@ export function mountEditor(root: HTMLElement, host: Host) {
     /** Another device saved this document: show that copy, unless something here is not saved yet. */
     reload(d: DocRec) { if (dirtyHtml || recT || d.html === doc.html && d.title === doc.title && JSON.stringify(d.page) === JSON.stringify(doc.page)) return; Object.assign(doc, d); ed.comments = doc.comments; title.value = doc.title; const y = scroller.scrollTop; imgSelect(null); body.innerHTML = doc.html; lock(); applyPage(); scroller.scrollTop = y; clearTimeout(recT); recT = 0; hist.push(take()); hi = hist.length - 1; paintUndo(); renderSide(); toast('Updated from your other device.'); },
     flush: () => commit(), tab: (t: string) => { showTab(t); },
-    destroy(keep = true) { if (keep) bye(); save.cancel(); snap.cancel(); offDrive(); offGroups(); ro.disconnect(); rp.disconnect(); clearTimeout(recT); document.removeEventListener('selectionchange', onSel); document.removeEventListener('keydown', docKeys); window.removeEventListener('resize', onResize); pgStyle.remove(); clearTimeout(pgT); window.removeEventListener('beforeunload', bye); closePop(); (window as unknown as { speechSynthesis?: SpeechSynthesis }).speechSynthesis?.cancel(); root.classList.remove('ed', 'focus', 'typewriter', 'hasside'); },
+    destroy(keep = true) { if (keep) bye(); save.cancel(); snap.cancel(); offDrive(); offGroups(); ro.disconnect(); rp.disconnect(); clearTimeout(recT); spellSoon.cancel(); marksIn?.delete('spell'); cancelAnimationFrame(zRaf); document.removeEventListener('wheel', onWheel); if (apple) for (const k of ['gesturestart', 'gesturechange']) document.removeEventListener(k, gesture); document.removeEventListener('selectionchange', onSel); document.removeEventListener('keydown', docKeys); window.removeEventListener('resize', onResize); pgStyle.remove(); clearTimeout(pgT); window.removeEventListener('beforeunload', bye); closePop(); (window as unknown as { speechSynthesis?: SpeechSynthesis }).speechSynthesis?.cancel(); root.classList.remove('ed', 'focus', 'typewriter', 'hasside'); },
   };
 }

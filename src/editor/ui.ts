@@ -1,4 +1,4 @@
-import { h, svgIcon } from '../ui/dom';
+import { h, svgIcon, toast } from '../ui/dom';
 import { I } from './icons';
 import { R } from './ricons';
 
@@ -15,13 +15,13 @@ export const refreshActive = (root: HTMLElement) => root.querySelectorAll<HTMLBu
 let openPop: { el: HTMLElement; anchor: HTMLElement; close: () => void } | null = null;
 export function closePop() { openPop?.close(); openPop = null; }
 /** Floating panel under (or above, on small screens) an anchor. Closes on outside click or Escape. */
-export function popover(anchor: HTMLElement, content: HTMLElement, opts: { align?: 'left' | 'right' } = {}) {
+export function popover(anchor: HTMLElement, content: HTMLElement, opts: { align?: 'left' | 'right'; at?: [number, number] } = {}) {
   const same = openPop?.anchor === anchor; closePop(); if (same) return () => undefined;
   const el = h('div.pop', { role: 'dialog', onmousedown: (e: Event) => { if (!(e.target as HTMLElement).closest('input,select,textarea')) e.preventDefault(); } }, content);
   document.body.append(el);
   const r = anchor.getBoundingClientRect();
   const place = () => {
-    const w = el.offsetWidth, hh = el.offsetHeight;
+    const w = el.offsetWidth, hh = el.offsetHeight; if (opts.at) { el.style.left = Math.max(8, Math.min(opts.at[0], innerWidth - w - 8)) + 'px'; el.style.top = Math.max(8, Math.min(opts.at[1], innerHeight - hh - 8)) + 'px'; return; }
     let left = opts.align === 'right' ? r.right - w : r.left;
     left = Math.max(8, Math.min(left, innerWidth - w - 8));
     let top = r.bottom + 6; if (top + hh > innerHeight - 8) top = Math.max(8, r.top - hh - 6);
@@ -29,7 +29,11 @@ export function popover(anchor: HTMLElement, content: HTMLElement, opts: { align
   };
   place(); requestAnimationFrame(place);
   const out = (e: Event) => { if (!el.contains(e.target as Node) && !anchor.contains(e.target as Node)) close(); };
-  const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+  const key = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') { close(); return; } if (!/^(Arrow(Up|Down)|Home|End)$/.test(e.key) || (e.target as HTMLElement).closest?.('input,select,textarea')) return;
+    const all = Array.from(el.querySelectorAll<HTMLElement>('.menu .mi')); if (!all.length) return; e.preventDefault(); e.stopPropagation(); const i = all.indexOf(document.activeElement as HTMLElement), n = all.length;
+    all[e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : e.key === 'ArrowDown' ? (i + 1) % n : (i < 1 ? n : i) - 1]!.focus();
+  };
   const close = () => { document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', key, true); el.remove(); if (openPop?.el === el) openPop = null; };
   setTimeout(() => { document.addEventListener('mousedown', out, true); document.addEventListener('keydown', key, true); });
   openPop = { el, anchor, close };
@@ -39,9 +43,21 @@ export function popover(anchor: HTMLElement, content: HTMLElement, opts: { align
 export type Item = { label: string; hint?: string; run?: () => void; icon?: string; pic?: HTMLElement; on?: boolean; sep?: boolean; style?: string };
 export const SEP: Item = { label: '', sep: true };
 /** Opens a list of choices under a button. `on` marks the current choice. */
-export function menu(anchor: HTMLElement, items: Item[]) {
-  popover(anchor, h('div.menu', { role: 'menu' }, ...items.map((it) => it.sep ? h('hr') : it.run ? h('button.mi' + (it.on ? '.on' : ''), { type: 'button', role: 'menuitem', onclick: () => { closePop(); it.run!(); } },
-    it.pic ?? (it.icon ? icon(it.icon, 18) : it.on ? icon('tick', 16) : h('span.mispace')), h('span.milabel', { style: it.style ?? '' }, it.label), it.hint ? h('kbd', it.hint) : null) : h('div.mihead', it.label))));
+export const menu = (anchor: HTMLElement, items: Item[]) => { popover(anchor, menuList(items)); };
+const menuList = (items: Item[]) => h('div.menu', { role: 'menu' }, ...items.map((it) => it.sep ? h('hr') : it.run ? h('button.mi' + (it.on ? '.on' : ''), { type: 'button', role: 'menuitem', onclick: () => { closePop(); it.run!(); } },
+    it.pic ?? (it.icon ? icon(it.icon, 18) : it.on ? icon('tick', 16) : h('span.mispace')), h('span.milabel', { style: it.style ?? '' }, it.label), it.hint ? h('kbd', it.hint) : null) : h('div.mihead', it.label)));
+/** The right-click menu. `strip` is an optional row of buttons above the list. Doubled or dangling separators are dropped. */
+export function ctxMenu(at: [number, number], items: Item[], strip?: HTMLElement) {
+  const list = items.filter((it, i) => !it.sep || (i > 0 && !items[i - 1]!.sep && items.slice(i + 1).some((x) => !x.sep))); closePop(); if (!list.length) return;
+  const spot = h('i'); popover(spot, h('div.ctx', strip ?? null, menuList(list)), { at });
+}
+export const at = (e: MouseEvent): [number, number] => [e.clientX, e.clientY];
+/** Cut, copy and paste for an ordinary text box. */
+export function fieldMenu(i: HTMLInputElement | HTMLTextAreaElement): Item[] {
+  const some = i.selectionStart === null || i.selectionStart !== i.selectionEnd, go = (cmd: string) => () => { i.focus(); document.execCommand(cmd); }, edit = !i.readOnly && !i.disabled;
+  return [...(some && edit ? [{ label: 'Cut', icon: 'cut', hint: 'Ctrl X', run: go('cut') }] : []), ...(some ? [{ label: 'Copy', icon: 'copy', hint: 'Ctrl C', run: go('copy') }] : []),
+    ...(edit ? [{ label: 'Paste', icon: 'paste', hint: 'Ctrl V', run: () => { navigator.clipboard.readText().then((t) => { i.focus(); document.execCommand('insertText', false, t); }, () => toast('Your browser blocked reading the clipboard. Press Ctrl V instead.', 'err')); } }] : []),
+    SEP, { label: 'Select all', icon: 'select', hint: 'Ctrl A', run: () => { i.focus(); i.select(); } }];
 }
 
 export function modal(title: string, body: HTMLElement, actions: { label: string; primary?: boolean; run?: () => boolean | void }[] = [], opts: { wide?: boolean } = {}) {

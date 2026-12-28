@@ -1,5 +1,5 @@
 import { h, toast } from './ui/dom';
-import { icon, modal } from './editor/ui';
+import { ask, at, ctxMenu, icon, menu as dropMenu, modal, SEP, type Item } from './editor/ui';
 import { TEMPLATES, type Template } from './templates';
 import { listDocs, type DocRec } from './store';
 import { sanitizeHtml } from './io/sanitize';
@@ -16,24 +16,21 @@ export async function renderHome(root: HTMLElement, host: HomeHost) {
   const file = h('input', { type: 'file', accept: IMPORT_ACCEPT, multiple: true, hidden: true, onchange: () => { if (file.files?.length) host.importFiles(Array.from(file.files)); file.value = ''; } }) as HTMLInputElement;
   const search = h('input.search', { type: 'search', placeholder: 'Search your documents', 'aria-label': 'Search your documents', oninput: () => { query = search.value.toLowerCase(); drawDocs(); } }) as HTMLInputElement;
   const docsBox = h('div.docgrid'), tplBox = h('div.tplgrid'), tabs = h('div.tabs.cats');
-  const drawTpl = () => { tabs.replaceChildren(...['All', 'Everyday', 'Work', 'School', 'Fun'].map((g) => h('button.tab' + (g === group ? '.on' : ''), { type: 'button', onclick: () => { group = g; drawTpl(); } }, g))); tplBox.replaceChildren(...TEMPLATES.filter((t) => group === 'All' || t.group === group).map((t) => h('button.tpl', { type: 'button', onclick: () => host.create(t) }, thumb(t.html, { ...t.page, color: t.page?.color ?? '#fff', font: t.page?.font } as DocRec['page'], t.accent), h('b', t.name), h('small', t.blurb)))); };
+  const drawTpl = () => { tabs.replaceChildren(...['All', 'Everyday', 'Work', 'School', 'Fun'].map((g) => h('button.tab' + (g === group ? '.on' : ''), { type: 'button', onclick: () => { group = g; drawTpl(); } }, g))); tplBox.replaceChildren(...TEMPLATES.filter((t) => group === 'All' || t.group === group).map((t) => h('button.tpl', { type: 'button', oncontextmenu: (e: MouseEvent) => { e.preventDefault(); ctxMenu(at(e), [{ label: `Start with "${t.name}"`, icon: 'plus', run: () => host.create(t) }]); }, onclick: () => host.create(t) }, thumb(t.html, { ...t.page, color: t.page?.color ?? '#fff', font: t.page?.font } as DocRec['page'], t.accent), h('b', t.name), h('small', t.blurb)))); };
   const drawDocs = () => {
     const list = docs.filter((d) => !query || d.title.toLowerCase().includes(query)).sort((a, b) => Number(!!b.star) - Number(!!a.star) || b.updated - a.updated);
     docsBox.replaceChildren(...(list.length ? list.map((d) => {
-      const menu = h('button.ib.more', { type: 'button', 'aria-label': `Options for ${d.title}`, onclick: (e: Event) => { e.stopPropagation(); docMenu(d, menu); } }, icon('menu', 16));
-      return h('div.doccard', { tabindex: 0, role: 'button', onclick: () => host.open(d.id), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') host.open(d.id); } }, thumb(d.html, d.page), h('div.docmeta', h('b', (d.star ? '\u2605 ' : '') + d.title), h('small', `${ago(d.updated)} · ${d.words} words${d.driveId ? ' · in Drive' : ''}`)), menu);
+      const menu = h('button.ib.more', { type: 'button', 'aria-label': `Options for ${d.title}`, onclick: (e: Event) => { e.stopPropagation(); dropMenu(menu, docItems(d)); } }, icon('menu', 16));
+      return h('div.doccard', { oncontextmenu: (e: MouseEvent) => { e.preventDefault(); ctxMenu(at(e), docItems(d)); }, tabindex: 0, role: 'button', onclick: () => host.open(d.id), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') host.open(d.id); } }, thumb(d.html, d.page), h('div.docmeta', h('b', (d.star ? '\u2605 ' : '') + d.title), h('small', `${ago(d.updated)} · ${d.words} words${d.driveId ? ' · in Drive' : ''}`)), menu);
     }) : [h('p.hint.empty', docs.length ? 'No document matches that search.' : 'Your documents show here. Start from a template below, or open a file you already have.')]));
   };
-  function docMenu(d: DocRec, anchor: HTMLElement) {
-    const run = (f: () => Promise<void> | void) => async () => { dlg(); await f(); const fresh = await listDocs(); docs.splice(0, docs.length, ...fresh); drawDocs(); };
-    const dlg = modal(d.title, h('div.menu.inline',
-      h('button.mi', { type: 'button', onclick: () => { dlg(); host.open(d.id); } }, icon('open', 16), h('span.milabel', 'Open')),
-      h('button.mi', { type: 'button', onclick: run(() => host.star(d.id)) }, icon('star', 16), h('span.milabel', d.star ? 'Remove star' : 'Star')),
-      h('button.mi', { type: 'button', onclick: () => { dlg(); const t = h('input', { type: 'text', value: d.title, maxLength: 200 }) as HTMLInputElement; modal('Rename', t, [{ label: 'Cancel' }, { label: 'Rename', primary: true, run: () => { void host.rename(d.id, t.value.trim() || d.title).then(async () => { docs.splice(0, docs.length, ...(await listDocs())); drawDocs(); }); } }]); } }, icon('suggest', 16), h('span.milabel', 'Rename')),
-      h('button.mi', { type: 'button', onclick: run(() => host.duplicate(d.id)) }, icon('copy', 16), h('span.milabel', 'Make a copy')),
-      h('button.mi', { type: 'button', onclick: () => { dlg(); modal('Delete this document?', h('p', `"${d.title}" will be deleted. This cannot be undone.${d.driveId ? ' The copy in your Drive is removed too.' : ''}`), [{ label: 'Cancel' }, { label: 'Delete', primary: true, run: () => { void host.remove(d.id).then(async () => { docs.splice(0, docs.length, ...(await listDocs())); drawDocs(); toast('Deleted.'); }); } }]); } }, icon('trash', 16), h('span.milabel', 'Delete'))));
-    void anchor;
-  }
+  const again = async () => { docs.splice(0, docs.length, ...(await listDocs())); drawDocs(); };
+  const docItems = (d: DocRec): Item[] => [
+    { label: 'Open', icon: 'open', run: () => host.open(d.id) }, { label: 'Open in a new tab', icon: 'web', run: () => { window.open(`/#/d/${d.id}`, '_blank', 'noopener'); } }, SEP,
+    { label: d.star ? 'Remove star' : 'Star', icon: 'star', run: () => void host.star(d.id).then(again) },
+    { label: 'Rename...', icon: 'suggest', run: () => ask('Rename', 'Name', d.title, (v) => void host.rename(d.id, v.slice(0, 200)).then(again)) },
+    { label: 'Make a copy', icon: 'copy', run: () => void host.duplicate(d.id).then(again) }, SEP,
+    { label: 'Delete...', icon: 'trash', run: () => { modal('Delete this document?', h('p', `"${d.title}" will be deleted. This cannot be undone.${d.driveId ? ' The copy in your Drive is removed too.' : ''}`), [{ label: 'Cancel' }, { label: 'Delete', primary: true, run: () => { void host.remove(d.id).then(again).then(() => toast('Deleted.')); } }]); } }];
   const drop = h('div.dropzone', icon('upload', 22), h('div', h('b', 'Open a file'), h('small', 'Drop Word, Google Docs (.docx), OpenDocument, RTF, Markdown, HTML, text, CSV, EPUB or .meedoc here, or click to choose.')));
   drop.tabIndex = 0; drop.setAttribute('role', 'button'); drop.onclick = () => file.click(); drop.onkeydown = (e) => { if (e.key === 'Enter') file.click(); };
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); }; drop.ondragleave = () => drop.classList.remove('over'); drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer?.files.length) host.importFiles(Array.from(e.dataTransfer.files)); };

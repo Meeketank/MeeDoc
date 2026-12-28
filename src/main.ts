@@ -6,7 +6,7 @@ import { MAKER, MEE_APPS } from './apps';
 import { h, svgIcon, toast } from './ui/dom';
 import { accountButton } from './account/ui';
 import { getState, subscribe } from './account/account';
-import { icon, modal } from './editor/ui';
+import { at, ctxMenu, fieldMenu, SEP, type Item, icon, modal } from './editor/ui';
 import { renderHome } from './home';
 import { mountEditor } from './editor/editor';
 import { delDoc, getDoc, listDocs, newDoc, putDoc, uid, type DocRec } from './store';
@@ -109,6 +109,18 @@ addEventListener('popstate', () => void route());
 // drop a file anywhere on the home page
 addEventListener('dragover', (e) => { if (!document.body.classList.contains('inedit')) e.preventDefault(); });
 addEventListener('drop', (e) => { if (document.body.classList.contains('inedit') || !e.dataTransfer?.files.length) return; e.preventDefault(); void importFiles(Array.from(e.dataTransfer.files)); });
+
+// right click: MeeDoc's own menu everywhere. The editor and the document cards show theirs first; a long press on a phone keeps the phone's text handles.
+document.addEventListener('contextmenu', (e) => {
+  if (e.defaultPrevented) return; const t = e.target as HTMLElement, box = t.closest<HTMLInputElement>('input,textarea'), typing = !!box && !/^(button|checkbox|radio|range|color|file)$/.test(box.type), text = getSelection()?.toString() ?? '';
+  if ((e as PointerEvent).pointerType === 'touch' && (typing || text)) return;
+  e.preventDefault(); if (typing) { ctxMenu(at(e), fieldMenu(box)); return; }
+  const a = t.closest<HTMLAnchorElement>('a[href]'), copy = (v: string, say: string) => () => { navigator.clipboard.writeText(v).then(() => toast(say), () => toast('Your browser blocked copying.', 'err')); }, items: Item[] = [];
+  if (text) items.push({ label: 'Copy', icon: 'copy', hint: 'Ctrl C', run: copy(text, 'Copied.') }, SEP);
+  if (a) items.push({ label: 'Open', icon: 'open', run: () => a.click() }, { label: 'Open in a new tab', icon: 'web', run: () => { window.open(a.href, '_blank', 'noopener'); } }, { label: 'Copy link address', icon: 'link', run: copy(a.href, 'Link copied.') });
+  else if (!t.closest('.dlg,.pop,#edroot')) items.push({ label: 'New blank document', icon: 'plus', run: () => void createFrom(TEMPLATES[0]!) }, { label: 'Open a file...', icon: 'open', run: () => picker.click() }, SEP, { label: document.documentElement.dataset.theme === 'dark' ? 'Light colours' : 'Dark colours', icon: 'palette', run: () => themeBtn.click() });
+  ctxMenu(at(e), items);
+});
 
 void listDocs; void svgIcon;
 route().finally(() => { const s = document.getElementById('splash'); const seen = sessionStorage.getItem('mw.splash'); sessionStorage.setItem('mw.splash', '1'); setTimeout(() => { s?.classList.add('gone'); setTimeout(() => s?.remove(), 600); }, seen ? 0 : 900); });
