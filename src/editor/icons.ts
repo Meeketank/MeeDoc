@@ -63,6 +63,7 @@ export const I: Record<string, string> = {
   replace: '<path d="M4 7h11l-3-3M20 17H9l3 3"/><path d="M4 12h4M16 12h4"/>',
   select: '<path d="M5 3l5 15 2.500-6 6-2.500z"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  tick: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>',

@@ -19,6 +19,14 @@ export function selBlocks(ed: Ed): HTMLElement[] {
 }
 export function exec(ed: Ed, cmd: string, val?: string) { ed.restore(); document.execCommand('styleWithCSS', false, 'true'); document.execCommand(cmd, false, val); ed.changed(); }
 export function insertHtml(ed: Ed, html: string) { ed.restore(); document.execCommand('insertHTML', false, html); ed.changed(); }
+/** Puts inline marks (footnotes, citations, equations) in exactly as written. insertHTML would rewrite them as styled spans at the edge of a paragraph. */
+export function insertInline(ed: Ed, html: string) {
+  ed.restore(); const r = selRange(ed); if (!r) return; r.deleteContents();
+  const box = (r.startContainer.nodeType === 1 ? r.startContainer as Element : r.startContainer.parentElement)!;
+  if (box === ed.el) { const at = ed.el.childNodes[r.startOffset] ?? ed.el.lastChild; let p = at && at.nodeType === 1 && /^(P|H[1-6]|LI|BLOCKQUOTE)$/.test(at.nodeName) ? at as Element : null; if (!p) { p = document.createElement('p'); ed.el.insertBefore(p, at && r.startOffset < ed.el.childNodes.length ? at : null); } r.selectNodeContents(p); r.collapse(true); }
+  const t = document.createElement('template'); t.innerHTML = html; const last = t.content.lastChild!; const br = r.startContainer.childNodes.length === 1 && r.startContainer.firstChild!.nodeName === 'BR' ? r.startContainer.firstChild as Element : null;
+  r.insertNode(t.content); br?.remove(); r.setStartAfter(last); r.collapse(true); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); ed.changed();
+}
 
 export function setFont(ed: Ed, name: string) { exec(ed, 'fontName', fontStack(name)); }
 export function setSize(ed: Ed, pt: number) {
@@ -125,8 +133,8 @@ export function tableOp(ed: Ed, op: string) {
   else if (op === 'delRow') { if (rows.length <= 1) t.remove(); else tr.remove(); }
   else if (op === 'delCol') rows.forEach((r) => { let i = 0; for (const x of Array.from(r.cells)) { if (i + x.colSpan > ci) { if (x.colSpan > 1) x.colSpan--; else x.remove(); break; } i += x.colSpan; } if (!r.cells.length) r.remove(); });
   else if (op === 'delTable') t.remove();
-  else if (op === 'mergeRight') { const nx = c.nextElementSibling as HTMLTableCellElement | null; if (nx) { c.colSpan += nx.colSpan; if (nx.textContent?.trim()) c.append(document.createElement('br'), ...Array.from(nx.childNodes)); nx.remove(); } }
-  else if (op === 'mergeDown') { const nr = tr.nextElementSibling as HTMLTableRowElement | null; const below = nr && Array.from(nr.cells).find((x) => colIndex(x) === ci); if (below && below.colSpan === c.colSpan) { c.rowSpan += below.rowSpan; if (below.textContent?.trim()) c.append(document.createElement('br'), ...Array.from(below.childNodes)); below.remove(); } }
+  else if (op === 'mergeRight') { const nx = c.nextElementSibling as HTMLTableCellElement | null; if (nx) { c.colSpan += nx.colSpan; if (nx.textContent?.trim()) c.append(document.createElement('br'), ...Array.from(nx.childNodes)); nx.remove(); } else { toast('There is no cell on the right to merge with.', 'err'); return; } }
+  else if (op === 'mergeDown') { const nr = tr.nextElementSibling as HTMLTableRowElement | null; const below = nr && Array.from(nr.cells).find((x) => colIndex(x) === ci); if (below && below.colSpan === c.colSpan) { c.rowSpan += below.rowSpan; if (below.textContent?.trim()) c.append(document.createElement('br'), ...Array.from(below.childNodes)); below.remove(); } else { toast('There is no matching cell below to merge with.', 'err'); return; } }
   else if (op === 'split') { const rs = c.rowSpan, cs = c.colSpan; c.rowSpan = 1; c.colSpan = 1; for (let k = 1; k < cs; k++) c.after(blank(c)); for (let k = 1; k < rs; k++) { const r2 = rows[tr.rowIndex + k]; if (!r2) break; let pos = 0, ref: HTMLTableCellElement | null = null; for (const x of Array.from(r2.cells)) { if (pos >= ci) { ref = x; break; } pos += x.colSpan; } for (let q = 0; q < cs; q++) r2.insertBefore(blank(c), ref); } }
   else if (op === 'header') { const first = rows[0]!; const toTh = !first.cells[0] || first.cells[0].tagName !== 'TH'; Array.from(first.cells).forEach((x) => { const n = document.createElement(toTh ? 'th' : 'td'); n.innerHTML = x.innerHTML; n.setAttribute('style', x.getAttribute('style') ?? ''); if (x.colSpan > 1) n.colSpan = x.colSpan; x.replaceWith(n); }); }
   ed.changed();
@@ -164,7 +172,7 @@ export function updateToc(ed: Ed) {
   ed.changed();
 }
 export function insertToc(ed: Ed) { insertHtml(ed, '<div class="toc" data-toc="1" contenteditable="false"></div><p><br></p>'); updateToc(ed); }
-export function insertFootnote(ed: Ed, text: string) { insertHtml(ed, `<sup class="fn" data-t="${text.replace(/"/g, '&quot;').replace(/</g, '&lt;')}" title="${text.replace(/"/g, '&quot;').replace(/</g, '&lt;')}">*</sup>`); }
+export function insertFootnote(ed: Ed, text: string) { insertInline(ed, `<sup class="fn" data-t="${text.replace(/"/g, '&quot;').replace(/</g, '&lt;')}" title="${text.replace(/"/g, '&quot;').replace(/</g, '&lt;')}">*</sup>`); }
 export function insertNotesList(ed: Ed) {
   const notes = Array.from(ed.el.querySelectorAll<HTMLElement>('sup.fn')); if (!notes.length) { toast('Add a footnote first.', 'err'); return; }
   notes.forEach((n, i) => { n.textContent = String(i + 1); });
@@ -267,3 +275,39 @@ function upper(a: number[], x: number) { let lo = 0, hi = a.length - 1; while (l
 
 export function spanCss(ed: Ed, css: Record<string, string>) { ed.restore(); const r = selRange(ed); if (!r || r.collapsed) { toast('Select some text first.', 'err'); return; } const sp = document.createElement('span'); Object.assign(sp.style, css); sp.appendChild(r.extractContents()); r.insertNode(sp); ed.changed(); }
 export function blockCss(ed: Ed, css: Record<string, string>) { ed.restore(); for (const b of selBlocks(ed)) Object.assign(b.style, css); ed.changed(); }
+
+// ---------- lists, sorting, captions, sources ----------
+/** Turns the selection into a list with this marker, or changes the marker of the list it is in. */
+export function listStyle(ed: Ed, tag: 'ul' | 'ol', marker: string) {
+  ed.restore(); const cur = () => selBlocks(ed)[0]?.closest(tag) as HTMLElement | null;
+  if (!cur() || cur()!.classList.contains('cl')) exec(ed, tag === 'ul' ? 'insertUnorderedList' : 'insertOrderedList');
+  const l = cur(); if (!l) return; l.classList.remove('cl'); if (!l.className) l.removeAttribute('class'); l.style.listStyleType = marker; ed.changed();
+}
+export function sortBlocks(ed: Ed, desc: boolean) {
+  ed.restore(); if (curCell(ed)) { sortTable(ed, desc); return; }
+  const bl = selBlocks(ed), par = bl[0]?.parentElement; const same = bl.filter((b) => b.parentElement === par);
+  if (!par || same.length < 2) { toast('Select two or more lines to sort.', 'err'); return; }
+  const after = same[same.length - 1]!.nextSibling;
+  same.sort((a, b) => (a.textContent ?? '').localeCompare(b.textContent ?? '', undefined, { numeric: true, sensitivity: 'base' }) * (desc ? -1 : 1)).forEach((b) => par.insertBefore(b, after)); ed.changed();
+}
+const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+export function insertCaption(ed: Ed, kind: string, text: string) {
+  const n = Array.from(ed.el.querySelectorAll('p.caption')).filter((p) => (p.textContent ?? '').startsWith(kind + ' ')).length + 1;
+  insertHtml(ed, `<p class="caption" style="text-align: center"><i>${kind} ${n}. ${escAttr(text)}</i></p><p><br></p>`);
+}
+/** A citation keeps its source in data-t (author, title, year, publisher) so the list of sources can be rebuilt. */
+export function insertCitation(ed: Ed, src: string[]) { insertInline(ed, `<span class="ct" data-t="${escAttr(src.join(' | '))}">(${escAttr([src[0], src[2]].filter(Boolean).join(', '))})</span>&nbsp;`); }
+export function insertBibliography(ed: Ed) {
+  const all = [...new Set(Array.from(ed.el.querySelectorAll<HTMLElement>('.ct[data-t]'), (c) => c.dataset.t!))].sort((a, b) => a.localeCompare(b));
+  if (!all.length) { toast('Add a citation first.', 'err'); return; }
+  const inner = '<h2>References</h2>' + all.map((s) => { const [a, t, y, p] = s.split(' | '); return `<p style="margin-left: 18pt; text-indent: -18pt">${escAttr(a || 'Unknown')}${y ? ` (${escAttr(y)})` : ''}. <i>${escAttr(t ?? '')}</i>${p ? `. ${escAttr(p)}` : ''}.</p>`; }).join('');
+  const old = ed.el.querySelector('.bib'); if (old) { old.innerHTML = inner; ed.changed(); toast('List of sources updated.'); } else insertHtml(ed, `<div class="bib">${inner}</div><p><br></p>`);
+}
+export function cellValign(ed: Ed, v: string) { ed.restore(); const c = curCell(ed); if (!c) return; const r = selRange(ed); c.closest('table')!.querySelectorAll<HTMLElement>('td,th').forEach((x) => { if (x === c || r?.intersectsNode(x)) x.style.verticalAlign = v; }); ed.changed(); }
+export function tableBorders(ed: Ed, css: string | null) { ed.restore(); const t = curCell(ed)?.closest('table'); if (!t) return; t.querySelectorAll<HTMLElement>('td,th').forEach((x) => { x.style.border = css ?? ''; }); ed.changed(); }
+export function sumColumn(ed: Ed) {
+  ed.restore(); const c = curCell(ed); if (!c) return; const tr = c.parentElement as HTMLTableRowElement, i = colIndex(c); let sum = 0, n = 0;
+  for (const r of Array.from(c.closest('table')!.rows)) { if (r === tr) break; const x = Array.from(r.cells).find((k) => colIndex(k) === i); const v = parseFloat((x?.textContent ?? '').replace(/[,\s₹$€£%]/g, '')); if (!isNaN(v)) { sum += v; n++; } }
+  if (!n) { toast('Put the cursor in the cell under the numbers you want to add up.', 'err'); return; }
+  c.textContent = (Math.round(sum * 100) / 100).toLocaleString(); ed.changed();
+}

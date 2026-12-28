@@ -17,7 +17,8 @@ const STYLES = [['title', 'Title'], ['subtitle', 'Subtitle'], ['h1', 'Heading1']
 const styleId = (s?: string) => STYLES.find((x) => x[0] === s)?.[1];
 const fontName = (f: string) => f;
 
-type Ctx = { rels: string[]; media: Map<string, { name: string; img: ImgBytes }>; imgId: number; relId: number; nums: { ordered: boolean }[]; resolve: ImageResolver; last?: { ordered: boolean; level: number; num: number } };
+type Num = { ordered: boolean; fmt?: string };
+type Ctx = { rels: string[]; media: Map<string, { name: string; img: ImgBytes }>; imgId: number; relId: number; nums: Num[]; resolve: ImageResolver; last?: { ordered: boolean; level: number; num: number; fmt?: string } };
 
 function rPr(r: Extract<Run, { t: string }>, base?: { b?: boolean }, link = false) {
   let x = link ? '<w:rStyle w:val="Hyperlink"/>' : '';
@@ -84,9 +85,9 @@ async function blockXml(b: Block, ctx: Ctx): Promise<string> {
   const lvl = Math.min(8, b.level);
   let num: number;
   if (b.checked !== undefined) num = 0;
-  else if (!ctx.last || ctx.last.ordered !== b.ordered) { ctx.nums.push({ ordered: b.ordered }); num = ctx.nums.length; }
+  else if (!ctx.last || ctx.last.ordered !== b.ordered || (b.level === ctx.last.level && b.fmt !== ctx.last.fmt)) { ctx.nums.push({ ordered: b.ordered, fmt: b.fmt }); num = ctx.nums.length; }
   else num = ctx.last.num;
-  ctx.last = b.checked !== undefined ? undefined : { ordered: b.ordered, level: b.level, num };
+  ctx.last = b.checked !== undefined ? undefined : { ordered: b.ordered, level: b.level, num, fmt: b.fmt };
   const box = b.checked === undefined ? '' : `<w:r><w:t xml:space="preserve">${b.checked ? '\u2611' : '\u2610'} </w:t></w:r>`;
   const pp = b.checked !== undefined ? `<w:ind w:left="${360 + lvl * 360}"/>` : `<w:numPr><w:ilvl w:val="${lvl}"/><w:numId w:val="${num}"/></w:numPr>`;
   return `<w:p><w:pPr><w:pStyle w:val="ListParagraph"/>${pp}${b.align ? `<w:jc w:val="${JC[b.align]}"/>` : ''}</w:pPr>${box}${await runsXml(b.runs, ctx)}</w:p>`;
@@ -133,13 +134,16 @@ ${h('Heading1', 'heading 1', 40, '1F3864', 360)}${h('Heading2', 'heading 2', 32,
 <w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="40"/></w:pPr></w:style></w:styles>`;
 }
 
-function numberingXml(nums: { ordered: boolean }[]) {
+/** CSS list marker to Word's numbering format or bullet character (and back, for import). */
+export const LIST_FMT: Record<string, string> = { decimal: 'decimal', 'lower-alpha': 'lowerLetter', 'upper-alpha': 'upperLetter', 'lower-roman': 'lowerRoman', 'upper-roman': 'upperRoman', 'decimal-leading-zero': 'decimalZero', disc: '\u2022', circle: 'o', square: '\u25aa' };
+const xe = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+function numberingXml(nums: Num[]) {
   const fmts = ['decimal', 'lowerLetter', 'lowerRoman'];
   const bullets = ['\u2022', 'o', '\u25aa'];
-  const lvls = (ordered: boolean) => Array.from({ length: 9 }, (_, i) => ordered
-    ? `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${fmts[i % 3]}"/><w:lvlText w:val="%${i + 1}."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 + i * 360}" w:hanging="360"/></w:pPr></w:lvl>`
-    : `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="${bullets[i % 3]}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 + i * 360}" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/></w:rPr></w:lvl>`).join('');
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${NS}><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${lvls(false)}</w:abstractNum><w:abstractNum w:abstractNumId="2"><w:multiLevelType w:val="multilevel"/>${lvls(true)}</w:abstractNum>${nums.map((n, i) => `<w:num w:numId="${i + 1}"><w:abstractNumId w:val="${n.ordered ? 2 : 1}"/>${n.ordered ? '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>' : ''}</w:num>`).join('')}</w:numbering>`;
+  const lvls = (ordered: boolean, own?: string) => Array.from({ length: 9 }, (_, i) => ordered
+    ? `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${(i === 0 && own && LIST_FMT[own]) || fmts[i % 3]}"/><w:lvlText w:val="%${i + 1}."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 + i * 360}" w:hanging="360"/></w:pPr></w:lvl>`
+    : `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="${i === 0 && own ? xe(LIST_FMT[own] ?? own) : bullets[i % 3]}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 + i * 360}" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/></w:rPr></w:lvl>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${NS}><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${lvls(false)}</w:abstractNum><w:abstractNum w:abstractNumId="2"><w:multiLevelType w:val="multilevel"/>${lvls(true)}</w:abstractNum>${nums.map((n, i) => n.fmt ? `<w:abstractNum w:abstractNumId="${i + 3}"><w:multiLevelType w:val="hybridMultilevel"/>${lvls(n.ordered, n.fmt)}</w:abstractNum>` : '').join('')}${nums.map((n, i) => `<w:num w:numId="${i + 1}"><w:abstractNumId w:val="${n.fmt ? i + 3 : n.ordered ? 2 : 1}"/>${n.ordered ? '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>' : ''}</w:num>`).join('')}</w:numbering>`;
 }
 
 export async function modelToDocx(blocks: Block[], page: PageSetup = DEFAULT_PAGE, title = 'Document', resolve: ImageResolver = basicImages): Promise<Blob> {

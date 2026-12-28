@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { DEFAULT_PAGE, SIZES, type PageSetup } from './page';
 import { fontStack } from './fonts';
+import { LIST_FMT } from './docx';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -64,15 +65,17 @@ export async function docxToHtml(data: ArrayBuffer | Blob): Promise<ImportResult
     return undefined;
   };
 
+  // markers the browser would not use by itself; the usual 1. and bullet stay unset
+  const markerCss = (fmt: string, txt: string): string | undefined => { const k = fmt === 'bullet' ? txt : fmt; const css = Object.entries(LIST_FMT).find(([, v]) => v === k)?.[0]; if (css) return css === 'decimal' || css === 'disc' ? undefined : css; return fmt === 'bullet' && /^[\u2013\u2190-\u21ff\u2600-\u27bf]$/.test(txt) ? `'${txt} '` : undefined; };
   // numbering: numId -> per-level kind
-  const nums = new Map<string, Map<number, { ordered: boolean; start: number }>>();
+  const nums = new Map<string, Map<number, { ordered: boolean; start: number; fmt?: string }>>();
   const nXml = await text('word/numbering.xml');
   if (nXml) {
     const nx = parse(nXml);
-    const abs = new Map<string, Map<number, { ordered: boolean; start: number }>>();
+    const abs = new Map<string, Map<number, { ordered: boolean; start: number; fmt?: string }>>();
     for (const a of Array.from(nx.getElementsByTagNameNS(W, 'abstractNum'))) {
-      const lv = new Map<number, { ordered: boolean; start: number }>();
-      for (const l of kids(a, 'lvl')) lv.set(+(attr(l, 'ilvl') ?? 0), { ordered: !['bullet', 'none'].includes(attr(kid(l, 'numFmt'), 'val') ?? 'decimal'), start: +(attr(kid(l, 'start'), 'val') ?? 1) });
+      const lv = new Map<number, { ordered: boolean; start: number; fmt?: string }>();
+      for (const l of kids(a, 'lvl')) lv.set(+(attr(l, 'ilvl') ?? 0), { ordered: !['bullet', 'none'].includes(attr(kid(l, 'numFmt'), 'val') ?? 'decimal'), start: +(attr(kid(l, 'start'), 'val') ?? 1), fmt: markerCss(attr(kid(l, 'numFmt'), 'val') ?? 'decimal', attr(kid(l, 'lvlText'), 'val') ?? '') });
       abs.set(attr(a, 'abstractNumId')!, lv);
     }
     for (const n of Array.from(nx.getElementsByTagNameNS(W, 'num'))) { const a = abs.get(attr(kid(n, 'abstractNumId'), 'val') ?? ''); if (a) nums.set(attr(n, 'numId')!, a); }
@@ -205,14 +208,14 @@ export async function docxToHtml(data: ArrayBuffer | Blob): Promise<ImportResult
       if (el.localName === 'tbl') { closeAll(); out += await table(el); continue; }
       const p = await paragraph(el);
       if (!p.list) { closeAll(); out += p.html; continue; }
-      const def = nums.get(p.list.id)?.get(p.list.lvl) ?? { ordered: false, start: 1 };
+      const def = nums.get(p.list.id)?.get(p.list.lvl) ?? { ordered: false, start: 1, fmt: undefined };
       const tag = def.ordered ? 'ol' : 'ul';
       closeTo(p.list.lvl);
       const top = stack[stack.length - 1];
       if (top && top.lvl === p.list.lvl && (top.tag !== tag || top.id !== p.list.id)) { out += `</li></${top.tag}>`; stack.pop(); }
       const cur = stack[stack.length - 1];
       if (cur && cur.lvl === p.list.lvl) out += '</li>';
-      else { stack.push({ tag, lvl: p.list.lvl, id: p.list.id }); out += `<${tag}${def.ordered && def.start !== 1 ? ` start="${def.start}"` : ''}>`; }
+      else { stack.push({ tag, lvl: p.list.lvl, id: p.list.id }); out += `<${tag}${def.ordered && def.start !== 1 ? ` start="${def.start}"` : ''}${def.fmt ? ` style="list-style-type: ${def.fmt}"` : ''}>`; }
       out += `<li>${p.html}`;
     }
     closeAll();

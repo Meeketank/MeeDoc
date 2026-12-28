@@ -50,6 +50,13 @@ describe('docx round trip', () => {
     expect(r.page.size).toBe('A4');
   });
 });
+describe('list markers', () => {
+  it('keeps letters, romans and square bullets through docx', async () => {
+    const html = '<ol style="list-style-type: upper-roman"><li>One</li></ol><p>x</p><ol style="list-style-type: lower-alpha"><li>Two</li></ol><p>x</p><ul style="list-style-type: square"><li>Three</li></ul>';
+    const back = await docxToHtml(await (await modelToDocx(htmlToModel(html), undefined, 'T')).arrayBuffer()); const text = back.html;
+    expect(text).toContain('upper-roman'); expect(text).toContain('lower-alpha'); expect(text).toContain('square');
+  });
+});
 import { modelToMd, mdToHtml, modelToRtf, rtfToHtml, csvToHtml, modelToTxt } from '../src/io/text';
 describe('text formats', () => {
   it('markdown round trip', () => {

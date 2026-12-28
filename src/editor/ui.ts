@@ -1,7 +1,8 @@
 import { h, svgIcon } from '../ui/dom';
 import { I } from './icons';
+import { R } from './ricons';
 
-export const icon = (name: string, size = 18) => svgIcon(I[name] ?? '', size);
+export const icon = (name: string, size = 18) => svgIcon(R[name] ?? I[name] ?? '', size);
 
 /** A toolbar button that never steals focus from the page (so the selection survives the click). */
 export function tb(name: string, label: string, run: (e: MouseEvent) => void, opts: { key?: string; text?: string; active?: () => boolean } = {}) {
@@ -11,11 +12,11 @@ export function tb(name: string, label: string, run: (e: MouseEvent) => void, op
 }
 export const refreshActive = (root: HTMLElement) => root.querySelectorAll<HTMLButtonElement & { _act?: () => boolean }>('button.rb').forEach((b) => { if (b._act) { let on = false; try { on = b._act(); } catch { /* ignore */ } b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } });
 
-let openPop: { el: HTMLElement; close: () => void } | null = null;
+let openPop: { el: HTMLElement; anchor: HTMLElement; close: () => void } | null = null;
 export function closePop() { openPop?.close(); openPop = null; }
 /** Floating panel under (or above, on small screens) an anchor. Closes on outside click or Escape. */
 export function popover(anchor: HTMLElement, content: HTMLElement, opts: { align?: 'left' | 'right' } = {}) {
-  closePop();
+  const same = openPop?.anchor === anchor; closePop(); if (same) return () => undefined;
   const el = h('div.pop', { role: 'dialog', onmousedown: (e: Event) => { if (!(e.target as HTMLElement).closest('input,select,textarea')) e.preventDefault(); } }, content);
   document.body.append(el);
   const r = anchor.getBoundingClientRect();
@@ -31,18 +32,16 @@ export function popover(anchor: HTMLElement, content: HTMLElement, opts: { align
   const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
   const close = () => { document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', key, true); el.remove(); if (openPop?.el === el) openPop = null; };
   setTimeout(() => { document.addEventListener('mousedown', out, true); document.addEventListener('keydown', key, true); });
-  openPop = { el, close };
+  openPop = { el, anchor, close };
   return close;
 }
 
-/** A button with a small arrow that opens a list of choices. */
-export function menuButton(name: string, label: string, items: () => ({ label: string; hint?: string; run: () => void; icon?: string; sep?: boolean } | null)[], text?: string) {
-  const b = tb(name, label, () => {
-    const list = h('div.menu', ...items().filter(Boolean).map((it) => it!.sep ? h('hr') : h('button.mi', { type: 'button', onclick: () => { closePop(); it!.run(); } }, it!.icon ? icon(it!.icon, 16) : h('span.mispace'), h('span.milabel', it!.label), it!.hint ? h('kbd', it!.hint) : null)));
-    popover(b, list);
-  }, { text });
-  b.append(icon('chevron', 12)); b.classList.add('drop');
-  return b;
+export type Item = { label: string; hint?: string; run?: () => void; icon?: string; pic?: HTMLElement; on?: boolean; sep?: boolean; style?: string };
+export const SEP: Item = { label: '', sep: true };
+/** Opens a list of choices under a button. `on` marks the current choice. */
+export function menu(anchor: HTMLElement, items: Item[]) {
+  popover(anchor, h('div.menu', { role: 'menu' }, ...items.map((it) => it.sep ? h('hr') : it.run ? h('button.mi' + (it.on ? '.on' : ''), { type: 'button', role: 'menuitem', onclick: () => { closePop(); it.run!(); } },
+    it.pic ?? (it.icon ? icon(it.icon, 18) : it.on ? icon('tick', 16) : h('span.mispace')), h('span.milabel', { style: it.style ?? '' }, it.label), it.hint ? h('kbd', it.hint) : null) : h('div.mihead', it.label))));
 }
 
 export function modal(title: string, body: HTMLElement, actions: { label: string; primary?: boolean; run?: () => boolean | void }[] = [], opts: { wide?: boolean } = {}) {
@@ -59,6 +58,14 @@ export function modal(title: string, body: HTMLElement, actions: { label: string
   return close;
 }
 
+/** One-line question in a window. Runs with the trimmed answer; an empty answer is refused unless allowed. */
+export function ask(title: string, label: string, value: string, run: (v: string) => void, placeholder = '', empty = false) {
+  const i = h('input', { type: 'text', value, placeholder, maxLength: 1000 }) as HTMLInputElement;
+  const go = () => { const v = i.value.trim(); if (!v && !empty) { i.focus(); return false; } run(v); return true; };
+  const close = modal(title, h('label.afield', h('span', label), i), [{ label: 'Cancel' }, { label: 'OK', primary: true, run: go }]);
+  i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (go()) close(); } }; i.select();
+}
+
 export const PALETTE = ['#000000', '#434343', '#666666', '#999999', '#b7b7b7', '#cccccc', '#efefef', '#ffffff',
   '#e03131', '#f76707', '#f59f00', '#2f9e44', '#0c8599', '#1971c2', '#6741d9', '#c2255c',
   '#ff8787', '#ffa94d', '#ffe066', '#8ce99a', '#66d9e8', '#74c0fc', '#b197fc', '#faa2c1',
@@ -68,4 +75,4 @@ export function colorPanel(pick: (c: string | null) => void, label: string) {
   return h('div.colors', h('div.colhead', label), h('div.swgrid', ...PALETTE.map((c) => h('button.sw', { type: 'button', style: { background: c }, 'aria-label': c, title: c, onclick: () => pick(c) }))),
     h('div.colfoot', h('button.btn.ghost.sm', { type: 'button', onclick: () => pick(null) }, label.startsWith('Text') ? 'Automatic' : 'No colour'), h('label.custom', h('span', 'Custom'), input, h('button.btn.sm', { type: 'button', onclick: () => pick((input as HTMLInputElement).value) }, 'Use'))));
 }
-export const debounce = <A extends unknown[]>(fn: (...a: A) => void, ms: number) => { let t: ReturnType<typeof setTimeout>; const f = (...a: A) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; f.flush = (...a: A) => { clearTimeout(t); fn(...a); }; return f; };
+export const debounce = <A extends unknown[]>(fn: (...a: A) => void, ms: number) => { let t: ReturnType<typeof setTimeout>; const f = (...a: A) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; f.flush = (...a: A) => { clearTimeout(t); fn(...a); }; f.cancel = () => clearTimeout(t); return f; };

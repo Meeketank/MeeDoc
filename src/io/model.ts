@@ -7,7 +7,7 @@ export type Align = 'left' | 'center' | 'right' | 'justify';
 export type Cell = { blocks: Block[]; bg?: string; colspan?: number; rowspan?: number; header?: boolean; w?: number };
 export type Block =
   | { k: 'p'; runs: Run[]; align?: Align; style?: 'title' | 'subtitle' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'quote' | 'code'; indent?: number; rtl?: boolean; ml?: number; mr?: number; ti?: number; mt?: number; mb?: number; lh?: number; bg?: string; bd?: string }
-  | { k: 'li'; runs: Run[]; level: number; ordered: boolean; checked?: boolean; align?: Align; start?: number }
+  | { k: 'li'; runs: Run[]; level: number; ordered: boolean; checked?: boolean; align?: Align; start?: number; fmt?: string }
   | { k: 'table'; rows: Cell[][] }
   | { k: 'hr' }
   | { k: 'pb' };
@@ -158,6 +158,7 @@ function listOf(list: HTMLElement, out: Block[], level: number, ordered: boolean
       else if (c.nodeType === 1) { const e = c as HTMLElement; if (/^(P|DIV)$/.test(e.tagName)) { if (runs.length) runs.push({ br: true }); inlineRuns(e, inlineFmt(e, f), runs); } else runs.push(...inlineOne(e, f)); }
     }
     const b: Block = { k: 'li', runs, level, ordered, align: alignOf(li) };
+    const fmt = list.style.listStyleType.replace(/["']/g, '').trim(); if (fmt) b.fmt = fmt;
     if (cl) b.checked = li.dataset.checked === '1' || li.classList.contains('done');
     out.push(b);
     li.querySelectorAll(':scope > ul, :scope > ol').forEach((n) => listOf(n as HTMLElement, out, level + 1, n.tagName === 'OL', f));

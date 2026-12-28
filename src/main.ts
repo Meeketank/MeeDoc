@@ -18,7 +18,7 @@ import LEGAL from './legal.json';
 
 const app = document.getElementById('app')!;
 const root = h('div', { id: 'view' });
-let live: { destroy(): void } | null = null;
+let live: { destroy(keep?: boolean): void } | null = null;
 
 // ---------- theme: follows the device until a choice is made ----------
 const KEY = 'meedoc.theme';
@@ -76,17 +76,19 @@ function legalPage(kind: 'privacy' | 'terms') {
   return h('main.wrap.legal', h('a.back', { href: '/' }, icon('chevron', 14), ' Back'), h('h1', L.title), h('p.muted', `Last updated ${L.updated}`), ...L.sections.flatMap(([t, ps]) => [h('h2', t as string), ...(ps as string[]).map((p) => h('p', p))]));
 }
 
+let routeNo = 0; // hashchange and popstate both fire for one click; only the newest call may open an editor
 async function route() {
+  const no = ++routeNo;
   live?.destroy(); live = null; homeRefresh = null;
   const m = /^#\/d\/([\w-]+)/.exec(location.hash);
   if (m) {
-    const doc = await getDoc(m[1]!);
+    const doc = await getDoc(m[1]!); if (no !== routeNo) return;
     if (!doc) { toast('That document was not found on this device.', 'err'); location.hash = ''; return; }
     document.body.classList.add('inedit');
     const view = h('div', { id: 'edroot' }); app.replaceChildren(view);
     live = mountEditor(view, { doc, author: author(), save, saveDrive: () => { if (driveReady()) syncSoon(); void pushOne(doc.id); }, driveConnect: () => void driveConnect(),
       goHome: () => { location.hash = ''; }, newDoc: () => void createFrom(TEMPLATES[0]!), openFile: () => picker.click(), duplicate: async () => { await homeHost.duplicate(doc.id); location.hash = ''; toast('Copy made.'); },
-      remove: () => { if (confirm(`Delete "${doc.title}"? This cannot be undone.`)) void homeHost.remove(doc.id).then(() => { live?.destroy(); live = null; location.hash = ''; }); }, topRight: [acct, themeBtn] });
+      remove: () => modal('Delete this document?', h('p', `"${doc.title}" is removed from this device and from Drive. This cannot be undone.`), [{ label: 'Cancel' }, { label: 'Delete', primary: true, run: () => void homeHost.remove(doc.id).then(() => { live?.destroy(false); live = null; location.hash = ''; }) }]), topRight: [acct, themeBtn], theme: () => themeBtn.click() });
     return;
   }
   document.body.classList.remove('inedit'); document.title = 'MeeDoc, free document editor';

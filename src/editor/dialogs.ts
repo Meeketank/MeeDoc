@@ -80,7 +80,7 @@ export function fontDialog(fonts: string[], run: (css: Record<string, string>) =
   const sp = inp('number', '', { step: '0.1', placeholder: 'pt, e.g. 1.5' });
   const eff = sel([['', 'Keep'], ['none', 'None'], ['shadow', 'Shadow'], ['glow', 'Glow'], ['emboss', 'Outline']]);
   const strike = sel([['', 'Keep'], ['no', 'Off'], ['yes', 'On']]);
-  modal('Font', h('div.afields', dl, field('Font', fam), field('Size (pt)', size), field('Style', style), field('Underline', ul), h('label.afield', h('span', 'Colour'), h('div', col, h('label', { style: 'margin-left:8px' }, useCol, ' Apply colour'))), field('Case', caps), field('Letter spacing', sp), field('Strikethrough', strike), field('Effect', eff)), [{ label: 'Cancel' }, { label: 'Apply', primary: true, run: () => {
+  modal('Font', h('div.afields', dl, field('Font', fam), field('Size (pt)', size), field('Style', style), field('Underline', ul), h('label.afield', h('span', 'Colour'), h('div.inl', col, h('label', useCol, 'Apply colour'))), field('Case', caps), field('Letter spacing', sp), field('Strikethrough', strike), field('Effect', eff)), [{ label: 'Cancel' }, { label: 'Apply', primary: true, run: () => {
     const c: Record<string, string> = {};
     if (fam.value.trim()) c.fontFamily = fam.value.trim(); if (+size.value > 0) c.fontSize = `${+size.value}pt`;
     if (style.value) { c.fontWeight = style.value.includes('b') ? 'bold' : 'normal'; c.fontStyle = style.value.includes('i') ? 'italic' : 'normal'; }
@@ -100,7 +100,7 @@ export function paragraphDialog(run: (css: Record<string, string>) => void) {
   const n = (ph: string) => inp('number', '', { step: '1', placeholder: ph });
   const l = n('pt'), r = n('pt'), first = n('pt, negative = hanging'), b = n('pt'), a = n('pt'), ls = inp('number', '', { step: '0.05', min: '0.5', max: '5', placeholder: 'e.g. 1.15' });
   const bg = inp('color', '#ffffff'), useBg = inp('checkbox'); const bd = sel([['', 'Keep'], ['none', 'None'], ['1px solid #64748b', 'Box'], ['2px solid #2563eb', 'Blue box']]);
-  modal('Paragraph', h('div.afields', field('Alignment', al), field('Indent left', l), field('Indent right', r), field('First line indent', first), field('Space before', b), field('Space after', a), field('Line spacing', ls), h('label.afield', h('span', 'Shading'), h('div', bg, h('label', { style: 'margin-left:8px' }, useBg, ' Apply'))), field('Border', bd)), [{ label: 'Cancel' }, { label: 'Apply', primary: true, run: () => {
+  modal('Paragraph', h('div.afields', field('Alignment', al), field('Indent left', l), field('Indent right', r), field('First line indent', first), field('Space before', b), field('Space after', a), field('Line spacing', ls), h('label.afield', h('span', 'Shading'), h('div.inl', bg, h('label', useBg, 'Apply'))), field('Border', bd)), [{ label: 'Cancel' }, { label: 'Apply', primary: true, run: () => {
     const c: Record<string, string> = {}; const pt = (x: HTMLInputElement) => x.value !== '' && !Number.isNaN(+x.value);
     if (al.value) c.textAlign = al.value; if (pt(l)) c.marginLeft = `${+l.value}pt`; if (pt(r)) c.marginRight = `${+r.value}pt`; if (pt(first)) c.textIndent = `${+first.value}pt`;
     if (pt(b)) c.marginTop = `${+b.value}pt`; if (pt(a)) c.marginBottom = `${+a.value}pt`; if (+ls.value > 0) c.lineHeight = String(+ls.value);
