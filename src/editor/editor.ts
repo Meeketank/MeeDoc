@@ -18,6 +18,7 @@ import { fontStack } from '../io/fonts';
 import { FONT_ALIAS } from '../io/page';
 import { countWords, addVersion, versions, delVersion, type DocRec } from '../store';
 import { driveInfo, onDrive } from '../drive';
+import { meeAssets, meeAppName, refreshLinked, sourceUrl } from '../meelink';
 
 export type Host = {
   doc: DocRec; author: string;
@@ -257,7 +258,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const insert = h('div.rpanel',
     group('Pages', 'cover', 2, [col(coverBtn, rb('blank', 'Blank page', () => O.insertHtml(ed, PBR + PBR), { text: 'Blank page' }), rb('pagebreak', 'Page break', () => O.insertHtml(ed, PBR), { key: 'Ctrl Enter', text: 'Page break' }))]),
     group('Tables', 'table', 9, [tableBtn]),
-    group('Illustrations', 'image', 7, [drop('image', 'Pictures', () => [{ label: 'This device...', icon: 'image', run: () => pickPics.click() }, { label: 'Online pictures (free)...', icon: 'web', run: stock }, { label: 'From a web address...', icon: 'link', run: picWeb }], 'Pictures', true), shapesBtn,
+    group('Illustrations', 'image', 7, [drop('image', 'Pictures', () => [{ label: 'This device...', icon: 'image', run: () => pickPics.click() }, { label: 'Online pictures (free)...', icon: 'web', run: stock }, { label: 'From a web address...', icon: 'link', run: picWeb }, { label: 'From MeePic, MeeDraw...', icon: 'image', run: () => meeAssets((html) => O.insertHtml(ed, html)) }], 'Pictures', true), shapesBtn,
       col(rb('icons', 'Icons', () => M.iconsDialog((u, n) => putShape(u, n, 64)), { text: 'Icons' }), rb('art', 'Illustrations', () => M.artDialog((u, n) => putShape(u, n, 320)), { text: 'Illustrations' }), rb('draw', 'Draw with your finger or mouse', () => M.drawDialog((u, w) => putShape(u, 'Drawing', w)), { text: 'Drawing' })),
       rb('diagram', 'Diagram: steps, cycle, pyramid, organisation, timeline', () => diagramDialog((u, n) => putShape(u, n, 600)), { text: 'Diagram', big: true }), rb('chart', 'Chart from a table', chartDialog, { text: 'Chart', big: true })]),
     group('Links', 'link', 4, [col(rb('link', 'Link', linkGo, { key: 'Ctrl K', text: 'Link' }), rb('commentNew', 'New comment', () => addCommentFlow(), { key: 'Ctrl Alt M', text: 'Comment' }), rb('footnote', 'Footnote', () => footGo(), { key: 'Ctrl Alt F', text: 'Footnote' }))]),
@@ -671,6 +672,7 @@ export function mountEditor(root: HTMLElement, host: Host) {
   const picItems = (i: HTMLImageElement): Item[] => {
     const grab = (cmd: 'cut' | 'copy') => () => { const r = document.createRange(); r.selectNode(i); body.focus({ preventScroll: true }); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); i.classList.remove('selimg'); document.execCommand(cmd); if (cmd === 'cut') { imgSelect(null); ed.changed(); } else imgSelect(i); }; const put = (how: Parameters<typeof O.imgAlign>[1]) => pic((x) => O.imgAlign(x, how)), wide = (k: number) => pic((x) => { x.removeAttribute('height'); x.style.height = ''; x.setAttribute('width', String(Math.round(body.clientWidth * k))); });
     return [{ label: 'Cut', icon: 'cut', run: grab('cut') }, { label: 'Copy', icon: 'copy', run: grab('copy') }, { label: 'Save picture', icon: 'download', run: () => { fetch(i.src).then((r) => r.blob()).then((b) => download(b, `${(i.alt || 'picture').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 60) || 'picture'}.${(/\/(\w+)/.exec(b.type)?.[1] ?? 'png').replace('jpeg', 'jpg')}`), () => toast('That picture could not be saved.', 'err')); } }, SEP,
+      ...(i.dataset.meeApp ? [{ label: `Edit in ${meeAppName(i.dataset.meeApp)}`, icon: 'swap', run: () => { window.open(sourceUrl(i.dataset.meeApp!, i.dataset.meeSrc!), '_blank', 'noopener'); toast('Opened. Save there and this picture updates when you come back.'); } }, { label: `Update from ${meeAppName(i.dataset.meeApp)}`, icon: 'swap', run: () => { void refreshLinked(i).then((c) => { if (c) ed.changed(); }); } }, SEP] : []),
       { label: 'Change picture...', icon: 'swap', run: () => swapPic.click() }, { label: 'Alt text...', icon: 'alt', run: altGo }, SEP, { label: 'In line with the text', icon: 'imgInline', run: put('inline') }, { label: 'Wrap text, picture on the left', icon: 'wrapL', run: put('wrapL') }, { label: 'Wrap text, picture on the right', icon: 'wrapR', run: put('wrapR') }, { label: 'Centre', icon: 'imgCenter', run: put('center') }, SEP,
       { label: 'Half the page width', icon: 'pagewidth', run: wide(.5) }, { label: 'Full page width', icon: 'pagewidth', run: wide(1) }, SEP, { label: 'Delete picture', icon: 'trash', hint: 'Del', run: () => delPic() }];
   };
@@ -700,6 +702,11 @@ export function mountEditor(root: HTMLElement, host: Host) {
     if (t.closest('.status')) { ctxMenu(p, zoomItems()); return; }
     closePop();
   });
+
+  // back from editing a linked picture in its own application: bring every one up to date
+  let linkAt = 0;
+  const upLinked = async () => { if (document.hidden || Date.now() - linkAt < 8000) return; linkAt = Date.now(); let n = 0; for (const i of Array.from(body.querySelectorAll<HTMLImageElement>('img[data-mee-app]'))) if (await refreshLinked(i, true)) n++; if (n) ed.changed(); };
+  addEventListener('focus', () => void upLinked()); document.addEventListener('visibilitychange', () => void upLinked());
 
   // ---------- pinch and Ctrl + wheel ----------
   // Zooms the document around the pointer; the page around it never moves.

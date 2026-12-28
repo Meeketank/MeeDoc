@@ -110,6 +110,7 @@ async function pushFresh(id: string) {
 export const pushDirty = () => inTurn(async () => { for (const d of await listDocs()) if (d.dirty || !d.driveId) { try { await pushFresh(d.id); } catch { return; } } });
 export const pushOne = (id: string) => inTurn(async () => { if (driveReady()) try { await pushFresh(id); } catch { /* shown in the status chip */ } });
 export const pullAll = () => inTurn(pull);
+export const driveGet = (path: string) => call(path);
 export const driveReady = () => status === 'ready' || status === 'syncing' || status === 'expired' && !!localStorage.getItem(KEEP);
 
 let autoOn = false, busy = false;
